@@ -32,6 +32,12 @@ function currentProfileId(): string | null {
 
 export interface PreferenceV3StoreState {
   ownerUserId: string | null;
+  snoozeUndo?: {
+    id: string;
+    applied: number;
+    previous?: number;
+    scope?: "today_24h" | "this_meal";
+  };
   learningEnabledByOwner: Record<string, boolean>;
   learningEnabled: boolean;
   state: PreferenceStateV3;
@@ -43,6 +49,7 @@ export interface PreferenceV3StoreState {
       reason?: DislikeReason;
       avoidTokens?: string[];
       slot?: string;
+      now?: number;
     },
   ) => PreferenceStateV3;
   undoLastFeedback: () => PreferenceStateV3;
@@ -76,7 +83,7 @@ export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
         const userId = currentProfileId();
         if (get().ownerUserId === userId) return get().state;
         const fresh = createInitialPreferenceStateV3();
-        set({ ownerUserId: userId, state: fresh });
+        set({ ownerUserId: userId, state: fresh, snoozeUndo: undefined });
         return fresh;
       };
 
@@ -106,25 +113,56 @@ export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
           if (!enabled && feedback.action !== "dislike" && feedback.action !== "snooze") {
             return base;
           }
-          const next = applyPreferenceFeedback(base, dish, feedback);
-          set({ ownerUserId: currentProfileId(), state: next });
+          // Both gates must use the same instant even if the action crosses a boundary.
+          const now = feedback.now ?? Date.now();
+          const next = applyPreferenceFeedback(base, dish, { ...feedback, now });
+          const id = dish.id.trim();
+          const before = useFeedFeedbackStore.getState();
           if (feedback.action === "snooze") {
-            useFeedFeedbackStore.getState().snoozeDishForToday(dish.id);
+            useFeedFeedbackStore.getState().snoozeDishForToday(dish.id, now);
+          } else if (feedback.action === "dislike" && feedback.reason === "not_hungry_for_this") {
+            useFeedFeedbackStore.getState().snoozeDishForThisMeal(dish.id, now);
           }
+          const applied = useFeedFeedbackStore.getState().snoozedDishIds[id];
+          const previous = before.snoozedDishIds[id];
+          set({
+            ownerUserId: currentProfileId(),
+            state: next,
+            snoozeUndo:
+              applied !== undefined && applied !== previous
+                ? { id, applied, previous, scope: before.snoozeScopeByDishId[id] }
+                : undefined,
+          });
           return next;
         },
 
         undoLastFeedback: () => {
           const base = resolveOwnerState();
           const next = undoLastFeedback(base);
-          set({ ownerUserId: currentProfileId(), state: next });
+          const undo = get().snoozeUndo;
+          if (next !== base && undo) {
+            useFeedFeedbackStore.setState((feed) => {
+              // Do not overwrite a newer snooze made outside this feedback action.
+              if (feed.snoozedDishIds[undo.id] !== undo.applied) return feed;
+              const ids = { ...feed.snoozedDishIds };
+              const scopes = { ...feed.snoozeScopeByDishId };
+              if (undo.previous !== undefined) ids[undo.id] = undo.previous;
+              else delete ids[undo.id];
+              if (undo.scope) scopes[undo.id] = undo.scope;
+              else delete scopes[undo.id];
+              return { snoozedDishIds: ids, snoozeScopeByDishId: scopes };
+            });
+          }
+          set({ ownerUserId: currentProfileId(), state: next, snoozeUndo: undefined });
           return next;
         },
 
         clearRecommendationHistory: () => {
           const base = resolveOwnerState();
           const next = clearTemporaryCooldowns(base);
+          useFeedFeedbackStore.setState({ snoozedDishIds: {}, snoozeScopeByDishId: {} });
           set({
+            snoozeUndo: undefined,
             ownerUserId: currentProfileId(),
             state: { ...next, history: [], previousSnapshot: undefined },
           });
@@ -178,7 +216,11 @@ export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
         },
 
         resetPreferences: () => {
-          set({ ownerUserId: null, state: createInitialPreferenceStateV3() });
+          set({
+            ownerUserId: null,
+            state: createInitialPreferenceStateV3(),
+            snoozeUndo: undefined,
+          });
         },
       };
     },
@@ -190,6 +232,7 @@ export const usePreferenceV3Store = create<PreferenceV3StoreState>()(
         learningEnabledByOwner: store.learningEnabledByOwner,
         learningEnabled: store.learningEnabled,
         state: store.state,
+        snoozeUndo: store.snoozeUndo,
       }),
     },
   ),

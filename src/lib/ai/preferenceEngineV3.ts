@@ -1,4 +1,5 @@
 import { getFoodFamilyKey, classifyDishCourse } from "@/features/discover/dishCourse";
+import { nextSingaporeMealBoundaryMs } from "@/features/discover/mealTime";
 import type {
   CookingMethod,
   DishSummary,
@@ -1156,8 +1157,6 @@ export function normalizeTokenKey(raw: string): string {
   return trimmed.replace(/\s+/g, "_");
 }
 
-const SLOT_COOLDOWN_MS = 6 * 60 * 60 * 1000;
-
 function makeSnapshot(state: PreferenceStateV3): Omit<PreferenceStateV3, "previousSnapshot"> {
   const { previousSnapshot: _omit, ...rest } = state;
   return JSON.parse(JSON.stringify(rest)) as Omit<PreferenceStateV3, "previousSnapshot">;
@@ -1311,7 +1310,8 @@ export function applyPreferenceFeedback(
     const slotKey = feedback.slot ?? "current";
     nextPenalties.slotCooldowns![dish.id] = {
       slot: slotKey,
-      until: now + SLOT_COOLDOWN_MS,
+      // Supper spans midnight, but the "this meal" reset still occurs at 00:00 SGT.
+      until: nextSingaporeMealBoundaryMs(now),
       dishName: dish.name,
     };
     return {

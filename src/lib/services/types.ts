@@ -627,6 +627,8 @@ export interface FeaturedStallsNearbyResult {
   compatibilityFallbackCapped?: boolean;
   /** Number of distinct venues returned by the RPC before client filtering. */
   rawVenueCount?: number;
+  /** Cursor includes outlets discarded by evidence and media validation. Never display from this list. */
+  rawVenueIds?: string[];
 }
 
 export interface DiscoveryLocationFeed {
@@ -848,18 +850,23 @@ export interface DishDisplayFacts {
   tasteVerified: boolean;
 }
 
-export interface StallRefinementItem extends Pick<VenueSummary, "id" | "name" | "unitNumber"> {
-  imageUrl?: string;
+export interface StallRefinementCard {
+  id: string;
+  name: string;
+  unitNumber: string;
   logoUrl?: string;
+  imageUrl?: string;
   rating?: number;
-  spreadImageUrls?: string[];
+  reviewCount?: number;
 }
 
 export interface StallRefinements {
-  neighbors: StallRefinementItem[];
-  startHere: StallRefinementItem[];
+  neighbors: StallRefinementCard[];
+  startHere: StallRefinementCard[];
   soldOutUntil?: string;
   cleaningUntil?: string;
+  /** True when the backend RPC already returned logo/rating fields (skip legacy fallback enrichment). */
+  includesCardMetadata?: boolean;
 }
 
 export type CatalogCorrectionKind =

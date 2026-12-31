@@ -399,14 +399,6 @@ export function createLocalCatalogService(repository: DataRepository): CatalogRa
       return null;
     },
 
-    peekDishes() {
-      return null;
-    },
-
-    peekVenues() {
-      return null;
-    },
-
     async suggest(prefix) {
       const catalog = loadCatalog(repository);
       const text = prefix.trim().toLowerCase();

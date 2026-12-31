@@ -1145,8 +1145,7 @@ export const merchantPromotions: MerchantPromotion[] = [
     targetDishId: "dish-chicken-rice",
     promotionItemType: "existing_menu_item",
     startDate: "2026-06-01T03:00:00Z",
-    // The one example offer that must still be running, so its end stays a month away.
-    endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(),
+    endDate: "2026-12-31T07:00:00Z",
     originalPrice: 5.5,
     promotionalPrice: 4.8,
     finalPrice: 4.8,

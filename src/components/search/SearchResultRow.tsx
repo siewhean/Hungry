@@ -28,6 +28,8 @@ export type SearchResultRowProps = {
   imageUrl?: string;
   /** Used for the initials tile when there is no picture. */
   logoUrl?: string;
+  /** "card" leads with a full-width dish photo when present; "list" always uses the compact horizontal row. */
+  layout?: "card" | "list";
   accessibilityLabel: string;
   onPress: () => void;
   /** Press-in: starts the page's reads before the tap ends. */
@@ -53,6 +55,7 @@ export function SearchResultRow({
   verified = false,
   imageUrl,
   logoUrl,
+  layout = "card",
   accessibilityLabel,
   onPress,
   onPressIn,
@@ -62,7 +65,8 @@ export function SearchResultRow({
   const { componentCornerCurve, componentRadii, palette, radii, shadows, spacing } =
     useHungryTheme();
   const [failedUrl, setFailedUrl] = useState<string>();
-  const photo = imageUrl && imageUrl !== failedUrl ? imageUrl : undefined;
+  const photo =
+    layout === "list" ? undefined : imageUrl && imageUrl !== failedUrl ? imageUrl : undefined;
 
   // The action sits beside the card's button, not inside it: a button inside a button is invalid
   // HTML on web and breaks hydration.
@@ -202,9 +206,30 @@ export function SearchResultRow({
   );
 }
 
-/** The photo card's shape while the results load. */
-export function SearchResultRowSkeleton() {
-  const { componentRadii, palette, spacing } = useHungryTheme();
+/** The photo card's or compact list row's shape while the results load. */
+export function SearchResultRowSkeleton({ compact = false }: { compact?: boolean } = {}) {
+  const { componentRadii, palette, radii, spacing } = useHungryTheme();
+  if (compact) {
+    return (
+      <View
+        style={{
+          alignItems: "center",
+          backgroundColor: palette.surface,
+          borderRadius: componentRadii.card,
+          flexDirection: "row",
+          gap: spacing[3],
+          padding: spacing[3],
+        }}
+      >
+        <Skeleton width={PICTURE_SIZE} height={PICTURE_SIZE} borderRadius={radii.md} />
+        <View style={{ flex: 1, gap: spacing[2] }}>
+          <Skeleton width="75%" height={16} />
+          <Skeleton width="55%" height={12} />
+          <Skeleton width="40%" height={12} />
+        </View>
+      </View>
+    );
+  }
   return (
     <View
       style={{

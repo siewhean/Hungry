@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  remainingFeaturedPhotos,
   bayesianStallRating,
   canonicalFeaturedBrandKey,
+  computeStallPersonalScore,
   selectTopPhotoRichStalls,
 } from "@/features/discover/stallSpotlight";
 import type { DishDetail, TasteVector, VenueSummary } from "@/types/domain";
@@ -27,7 +29,7 @@ function makeVenue(id: string, name: string, overrides: Partial<VenueSummary> = 
     isOpen: true,
     liveCrowd: "low",
     topDishId: `${id}-d1`,
-    operatingHours: "09:00-21:00",
+    operatingHours: "Mon-Sun 24 hours",
     deliveryLinks: [],
     buildingName: "Jurong West Hawker Centre",
     distanceMeters: 250,
@@ -127,7 +129,7 @@ test("selectTopPhotoRichStalls skips repeating hero dish in strip when >3 dish p
   assert.equal(item.stripDishes.length, 4);
 });
 
-test("selectTopPhotoRichStalls keeps all dish photos in strip when venue has its own cover and omits distance when requested", () => {
+test("a licensed but unscored venue cover cannot supply the fifth photo or replace an approved dish hero", () => {
   const venue = makeVenue("v-cover", "KNS Restaurant", {
     imageUrl: "https://cdn.example.com/kns-cover.jpg",
     googleRating: 4.3,
@@ -139,14 +141,16 @@ test("selectTopPhotoRichStalls keeps all dish photos in strip when venue has its
     ),
   };
 
+  assert.deepEqual(selectTopPhotoRichStalls({ venues: [venue], dishesByVenueId }), []);
+  dishesByVenueId["v-cover"].push(makeDish("v-cover", 5, "https://cdn.example.com/kns-5.jpg"));
   const [item] = selectTopPhotoRichStalls({
     venues: [venue],
     dishesByVenueId,
     omitDistance: true,
   });
   assert.ok(item);
-  assert.equal(item.heroImageUrl, "https://cdn.example.com/kns-cover.jpg");
-  assert.equal(item.stripDishes[0]?.id, "v-cover-d1");
+  assert.equal(item.heroImageUrl, "https://cdn.example.com/kns-1.jpg");
+  assert.equal(item.stripDishes[0]?.id, "v-cover-d2");
   assert.equal(item.stripDishes.length, 4);
   assert.equal(item.rating, 4.3);
   assert.equal(item.reviewCount, 512);
@@ -195,12 +199,41 @@ test("four photos cannot qualify via duplicate covers, logos, stock, or CDN vari
   assert.ok(card.stripDishes.every((dish) => dish.id !== card.heroDish.id));
 });
 
+const certified: Pick<DishDetail, "certificationStatus" | "dietaryClaims"> = {
+  certificationStatus: "muis_halal",
+  dietaryClaims: [
+    {
+      requirement: "halal",
+      status: "verified",
+      scope: "outlet",
+      sourceType: "certification",
+      sourceReference: "fixture-certificate",
+      verifiedAt: "2020-01-01T00:00:00Z",
+      expiresAt: "2099-01-01T00:00:00Z",
+    },
+  ],
+};
+
 test("dietary rules apply before ranking branches and selecting the hero", () => {
   const excluded = menu("a", 8);
-  const allowed = menu("b").map((dish) => ({
-    ...dish,
-    dietaryFlags: ["halal", "vegetarian"] as DishDetail["dietaryFlags"],
-  }));
+  const allowed = menu("b").map(
+    (dish): DishDetail => ({
+      ...dish,
+      ...certified,
+      dietaryClaims: [
+        ...certified.dietaryClaims!,
+        {
+          requirement: "vegetarian",
+          status: "verified",
+          scope: "dish",
+          sourceType: "merchant_declaration",
+          sourceReference: "fixture-declaration",
+          verifiedAt: "2020-01-01T00:00:00Z",
+        },
+      ],
+      dietaryFlags: ["halal", "vegetarian"] as DishDetail["dietaryFlags"],
+    }),
+  );
   const venues = [makeVenue("a", "Same brand"), makeVenue("b", "Same brand")];
   const [card] = selectTopPhotoRichStalls({
     venues,
@@ -208,7 +241,8 @@ test("dietary rules apply before ranking branches and selecting the hero", () =>
     dietaryPreferences: ["halal", "vegetarian"],
   });
   assert.equal(card?.venue.id, "b");
-  allowed[0]!.dietaryFlags = ["halal"];
+  allowed[0]!.dietaryClaims = certified.dietaryClaims;
+  // The vegetarian flag alone must not satisfy the second requirement.
   venues[1]!.imageUrl = allowed[0]!.imageUrl;
   assert.deepEqual(
     selectTopPhotoRichStalls({
@@ -342,11 +376,13 @@ test("dietary contradiction guard blocks contradictory dishes from Featured phot
   const venue = makeVenue("contra", "Contra Stall");
   const dishes = [
     makeDish("contra", 1, "https://cdn.example.com/c1.jpg", {
+      ...certified,
       name: "Crispy Pork Belly Rice",
       dietaryFlags: ["halal"],
     }),
     ...menu("contra", 4).map((d, i) => ({
       ...d,
+      ...certified,
       id: `contra-ok-${i}`,
       imageUrl: `https://cdn.example.com/ok-${i}.jpg`,
       dietaryFlags: ["halal"] as DishDetail["dietaryFlags"],
@@ -513,6 +549,7 @@ test("isVerifiedClosed is true only when verified operating hours prove the stal
       "closed-v": menu("closed-v", 6),
       "unknown-v": menu("unknown-v", 5),
     },
+    onlyOpen: false,
     now: new Date("2026-12-25T20:00:00+08:00"),
   });
   assert.equal(closedCard?.isVerifiedClosed, true);
@@ -562,6 +599,7 @@ test("B6: Bayesian rating shrinks low-volume ratings, diversifies cuisines, boos
     venues,
     dishesByVenueId,
     limit: 5,
+    onlyOpen: false,
     recentlyShownVenueIds: [],
     now: new Date("2026-12-27T12:30:00+08:00"),
   });
@@ -617,4 +655,337 @@ test("Gate 8 canonicalFeaturedBrandKey collapses Imperial Treasure, prefixed Ten
     canonicalFeaturedBrandKey("Lai Huat Signatues @ Bedok"),
     canonicalFeaturedBrandKey("Lai Huat Signatures @ Bulim"),
   );
+});
+
+test("Featured counts R2 objects once, keeps external IDs and rejects illustrative URLs", () => {
+  const venue = makeVenue("v1", "One Photo Stall");
+  const select = (urls: string[]) =>
+    selectTopPhotoRichStalls({
+      venues: [venue],
+      dishesByVenueId: new Map([[venue.id, urls.map((url, i) => makeDish(venue.id, i, url))]]),
+    });
+  const base = "https://media.usehungry.com/food/image.jpg";
+  assert.equal(
+    select(["", "?v=2", "?utm_source=grab", "?auto=format", "?dpr=2"].map((q) => base + q)).length,
+    0,
+  );
+  const external = [1, 2, 3, 4, 5].map((i) => "https://cdn.example.com/image?id=" + i);
+  assert.equal(select(external).length, 1);
+  assert.equal(
+    select([...external.slice(1), "https://media.usehungry.com/catalog/dish-assets/foo.jpg"])
+      .length,
+    0,
+  );
+  const item = select([...external, base])[0]!;
+  assert.equal(remainingFeaturedPhotos(item, new Set([base + "?token=expired"])).length, 5);
+});
+
+test("uses live userOrigin coordinate distance over grid-skewed server distanceMeters", () => {
+  const venue = makeVenue("a", "A", {
+    address: "Pioneer Mall",
+    latitude: 1.3418,
+    longitude: 103.6972,
+    distanceMeters: 620,
+  });
+  const [item] = selectTopPhotoRichStalls({
+    venues: [venue],
+    dishesByVenueId: { a: menu("a") },
+    userOrigin: { latitude: 1.3418, longitude: 103.6972 },
+    allowLegacyMockMedia: true,
+  });
+  assert.equal(item?.locationLabel, "#01-01, Pioneer Mall");
+});
+
+test("same-brand outlets pick the closest outlet even when a farther Clementi outlet has more photos", () => {
+  const clementi = makeVenue("clementi", "Mr Bean (Clementi Mall)", {
+    distanceMeters: 3800,
+    buildingName: "The Clementi Mall",
+  });
+  const jurong = makeVenue("jurong", "Mr Bean (Jurong Point)", {
+    distanceMeters: 280,
+    buildingName: "Jurong Point",
+  });
+  const result = selectTopPhotoRichStalls({
+    venues: [clementi, jurong],
+    dishesByVenueId: {
+      clementi: menu("clementi", 8),
+      jurong: menu("jurong", 5),
+    },
+    allowLegacyMockMedia: true,
+  });
+  assert.equal(result.length, 1);
+  assert.equal(result[0]?.id, "jurong");
+
+  const clementiLogo = makeVenue("clem-logo", "Mr Bean Clementi", {
+    distanceMeters: 3800,
+    logoUrl: "https://cdn.example.com/storage/v1/object/public/logos/mrbean.png",
+  });
+  const pioneerLogo = makeVenue("pio-logo", "Mr Bean Pioneer", {
+    distanceMeters: 210,
+    logoUrl: "https://cdn.example.com/storage/v1/object/public/logos/mrbean.png",
+  });
+  const logoResult = selectTopPhotoRichStalls({
+    venues: [clementiLogo, pioneerLogo],
+    dishesByVenueId: {
+      "clem-logo": menu("clem-logo", 9),
+      "pio-logo": menu("pio-logo", 5),
+    },
+    allowLegacyMockMedia: true,
+  });
+  assert.equal(logoResult.length, 1);
+  assert.equal(logoResult[0]?.id, "pio-logo");
+});
+
+test("distinct brands rank closest stalls ahead of farther Clementi stalls", () => {
+  const clementi = makeVenue("far", "Clementi Fishball", { distanceMeters: 4200 });
+  const nearby = makeVenue("near", "Pioneer Chicken Rice", { distanceMeters: 300 });
+  const result = selectTopPhotoRichStalls({
+    venues: [clementi, nearby],
+    dishesByVenueId: {
+      far: menu("far", 10),
+      near: menu("near", 5),
+    },
+    allowLegacyMockMedia: true,
+  });
+  assert.deepEqual(
+    result.map((item) => item.id),
+    ["near", "far"],
+  );
+});
+
+test("closed stalls and stalls with missing hours are excluded by default", () => {
+  const noonSgt = new Date("2026-10-20T04:00:00Z");
+  const open = makeVenue("open", "Open Stall", { operatingHours: "Daily 10am-9pm" });
+  const closed = makeVenue("closed", "Closed Stall", { operatingHours: "Daily 5pm-9pm" });
+  const missing = makeVenue("missing", "Unknown Hours Stall", { operatingHours: "" });
+  const dishesByVenueId = {
+    open: menu("open"),
+    closed: menu("closed"),
+    missing: menu("missing"),
+  };
+
+  const defaultResult = selectTopPhotoRichStalls({
+    venues: [open, closed, missing],
+    dishesByVenueId,
+    allowLegacyMockMedia: true,
+    now: noonSgt,
+  });
+  assert.deepEqual(
+    defaultResult.map((item) => item.id),
+    ["open"],
+  );
+
+  const unfilteredResult = selectTopPhotoRichStalls({
+    venues: [open, closed, missing],
+    dishesByVenueId,
+    allowLegacyMockMedia: true,
+    onlyOpen: false,
+    now: noonSgt,
+  });
+  assert.equal(unfilteredResult.length, 3);
+});
+
+test("computeStallPersonalScore honours 30/20/15/10/10/10/5 weights and engagement", () => {
+  const spicyDish = makeDish("sp", 1, "https://cdn.example.com/sp-1.jpg", {
+    name: "Mala Xiang Guo",
+    price: 7,
+    tasteVector: { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 8 },
+    tasteConfidence: 0.9,
+  });
+  const baseVenue = makeVenue("sp", "Szechuan Corner", { distanceMeters: 500 });
+  const baseItem = {
+    id: "sp",
+    venue: baseVenue,
+    heroImageUrl: spicyDish.imageUrl ?? null,
+    heroDish: spicyDish,
+    stripDishes: [2, 3, 4, 5].map((n) =>
+      makeDish("sp", n, `https://cdn.example.com/sp-${n}.jpg`, {
+        name: `Dish ${n}`,
+        price: 7,
+        tasteVector: { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 8 },
+        tasteConfidence: 0.9,
+      }),
+    ),
+    photoDishCount: 5,
+    rating: 4.5,
+    reviewCount: 100,
+    locationLabel: "Hawker #01-01 · 500 m",
+    kickerLabel: "Chinese",
+    averageQualityScore: 80,
+    isVerifiedClosed: false,
+    isVerifiedOpen: true,
+  };
+
+  const spicyProfile = {
+    id: "u-spicy",
+    displayName: "Spicy Fan",
+    email: "spicy@example.com",
+    avatarUrl: "",
+    profileVisibility: "public" as const,
+    dietaryPreferences: [],
+    tasteVector: { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 8 },
+    favouriteDishIds: [],
+    reviewedDishIds: [],
+    maxDishBudget: 8,
+    stats: {
+      dishesReviewed: 0,
+      stallsVisited: 0,
+      favouritesCount: 0,
+      followersCount: 0,
+      followingCount: 0,
+    },
+  };
+
+  const baseScore = computeStallPersonalScore(baseItem, spicyProfile);
+  // 5% engagement via engagedVenueIds
+  const engagedScore = computeStallPersonalScore(
+    baseItem,
+    spicyProfile,
+    undefined,
+    undefined,
+    new Set(["sp"]),
+  );
+  assert.ok(Math.abs(engagedScore - baseScore - 0.05) < 1e-6);
+
+  // 5% engagement via favouriteDishIds
+  const favScore = computeStallPersonalScore(baseItem, {
+    ...spicyProfile,
+    favouriteDishIds: ["sp-d1"],
+  });
+  assert.ok(Math.abs(favScore - baseScore - 0.05) < 1e-6);
+
+  // 20% image quality: +20 score points = +0.2 * 0.2 = +0.04
+  const highQualityScore = computeStallPersonalScore(
+    { ...baseItem, averageQualityScore: 100 },
+    spicyProfile,
+  );
+  assert.ok(Math.abs(highQualityScore - baseScore - 0.04) < 1e-6);
+
+  // 15% distance: 0m vs 5000m (500m -> 0.9, 2500m -> 0.5 => delta -0.4 * 0.15 = -0.06)
+  const farScore = computeStallPersonalScore(
+    { ...baseItem, resolvedDistanceMeters: 2500 },
+    spicyProfile,
+  );
+  assert.ok(Math.abs(baseScore - farScore - 0.06) < 1e-6);
+
+  // 10% budget: all dishes over budget -> -0.10
+  const overBudgetScore = computeStallPersonalScore(baseItem, {
+    ...spicyProfile,
+    maxDishBudget: 5,
+  });
+  assert.ok(Math.abs(baseScore - overBudgetScore - 0.1) < 1e-6);
+
+  // 10% discovery/variety & 30% taste compatibility confirmed against mild user
+  const mildProfile = {
+    ...spicyProfile,
+    tasteVector: { sweet: 4, spicy: 1, sour: 2, salty: 4, rich: 3, aromatic: 5 },
+  };
+  const mildScore = computeStallPersonalScore(baseItem, mildProfile);
+  assert.ok(baseScore > mildScore);
+});
+
+test("selectTopPhotoRichStalls sets isVerifiedOpen accurately and personalises ordering across profiles", () => {
+  const noonSgt = new Date("2026-12-31T12:00:00+08:00");
+  const spicyVenue = makeVenue("spicy", "Fiery Mala House", {
+    operatingHours: "Mon-Sun 08:00-22:00",
+    distanceMeters: 400,
+    googleRating: 4.6,
+    googleReviewCount: 80,
+  });
+  const mildVenue = makeVenue("mild", "Clear Fish Soup Stall", {
+    operatingHours: "Mon-Sun 08:00-22:00",
+    distanceMeters: 400,
+    googleRating: 4.6,
+    googleReviewCount: 80,
+  });
+  const unknownHoursVenue = makeVenue("unknown", "Mystery Hours Kitchen", {
+    operatingHours: "",
+    openingSchedule: undefined,
+    closureNotice: undefined,
+    distanceMeters: 400,
+    googleRating: 4.6,
+    googleReviewCount: 80,
+  });
+
+  const makeMenu = (venueId: string, namePrefix: string, vec: TasteVector, price: number) =>
+    [1, 2, 3, 4, 5].map((i) =>
+      makeDish(venueId, i, `https://cdn.example.com/${venueId}-${i}.jpg`, {
+        name: `${namePrefix} ${i}`,
+        price,
+        tasteVector: vec,
+        tasteConfidence: 0.9,
+      }),
+    );
+
+  const dishesByVenueId = {
+    spicy: makeMenu(
+      "spicy",
+      "Mala Bowl",
+      { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 8 },
+      9,
+    ),
+    mild: makeMenu(
+      "mild",
+      "Fish Soup",
+      { sweet: 4, spicy: 1, sour: 2, salty: 4, rich: 3, aromatic: 5 },
+      5,
+    ),
+    unknown: makeMenu("unknown", "Set Meal", NEUTRAL, 6),
+  };
+
+  const baseProfile = {
+    id: "u1",
+    displayName: "U1",
+    email: "u1@example.com",
+    avatarUrl: "",
+    profileVisibility: "public" as const,
+    dietaryPreferences: [],
+    favouriteDishIds: [],
+    reviewedDishIds: [],
+    stats: {
+      dishesReviewed: 0,
+      stallsVisited: 0,
+      favouritesCount: 0,
+      followersCount: 0,
+      followingCount: 0,
+    },
+  };
+
+  const allUnfiltered = selectTopPhotoRichStalls({
+    venues: [spicyVenue, mildVenue, unknownHoursVenue],
+    dishesByVenueId,
+    allowLegacyMockMedia: true,
+    onlyOpen: false,
+    now: noonSgt,
+  });
+  const byId = new Map(allUnfiltered.map((item) => [item.id, item]));
+  assert.equal(byId.get("spicy")?.isVerifiedOpen, true);
+  assert.equal(byId.get("spicy")?.isVerifiedClosed, false);
+  assert.equal(byId.get("unknown")?.isVerifiedOpen, false);
+  assert.equal(byId.get("unknown")?.isVerifiedClosed, false);
+
+  const spicyOrdered = selectTopPhotoRichStalls({
+    venues: [spicyVenue, mildVenue],
+    dishesByVenueId,
+    allowLegacyMockMedia: true,
+    profile: {
+      ...baseProfile,
+      tasteVector: { sweet: 2, spicy: 9, sour: 3, salty: 7, rich: 8, aromatic: 8 },
+      maxDishBudget: 12,
+    },
+    now: noonSgt,
+  });
+  const mildBudgetOrdered = selectTopPhotoRichStalls({
+    venues: [spicyVenue, mildVenue],
+    dishesByVenueId,
+    allowLegacyMockMedia: true,
+    profile: {
+      ...baseProfile,
+      tasteVector: { sweet: 4, spicy: 1, sour: 2, salty: 4, rich: 3, aromatic: 5 },
+      maxDishBudget: 6,
+    },
+    now: noonSgt,
+  });
+  assert.equal(spicyOrdered[0]?.id, "spicy");
+  assert.equal(mildBudgetOrdered[0]?.id, "mild");
 });

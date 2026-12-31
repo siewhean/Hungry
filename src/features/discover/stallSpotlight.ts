@@ -1,7 +1,10 @@
 import { resolveStallOpenInfo } from "@/features/detail/stallOpenState";
+import { resolveVenueDistanceMeters } from "@/features/detail/stallLocation";
 import { getDiscoverCardImage, getDishImageCandidates } from "@/features/discover/bites";
 import { hasVerifiedDietaryEvidence } from "@/features/discover/dietaryEvidence";
+import { isVenueOpenNow } from "@/features/discover/homeStalls";
 import { toPreferenceDishInput } from "@/features/discover/topPicksRanker";
+import { getVenueBrandKey } from "@/features/search/venueDedupe";
 import {
   hasActivePreferenceSignals,
   scoreDishV3,
@@ -10,8 +13,19 @@ import {
 import { similarityScore } from "@/lib/ai/similarityScore";
 import { isNeutralTasteVector } from "@/lib/ai/tasteEngine";
 import { tasteTrust } from "@/lib/ai/tasteTrust";
-import { sanitizeCatalogImageUrl } from "@/lib/services/catalog/media";
-import type { DietaryFlag, DishDetail, UserProfile, VenueSummary } from "@/types/domain";
+import { getBuildingById } from "@/lib/geo/singaporeBuildings";
+import {
+  isHungryAiDishAssetUrl,
+  isHungryR2ImageUrl,
+  sanitizeCatalogImageUrl,
+} from "@/lib/services/catalog/media";
+import type {
+  Coordinate,
+  DietaryFlag,
+  DishDetail,
+  UserProfile,
+  VenueSummary,
+} from "@/types/domain";
 
 export const STALL_SPOTLIGHT_COUNT = 5;
 const MIN_STRIP_DISHES = 4; // One distinct hero plus three visible dishes and a fourth to swipe to.
@@ -43,6 +57,7 @@ export interface StallSpotlightItem {
   kickerLabel: string;
   averageQualityScore?: number;
   isVerifiedClosed?: boolean;
+  isVerifiedOpen?: boolean;
 }
 
 /**
@@ -80,7 +95,13 @@ export function getVerifiedDishPhotoUrl(dish: DishDetail): string | null {
     dish.mediaRightsStatus ? candidates.slice(0, 1) : candidates,
   ).imageUrl;
   const clean = sanitizeCatalogImageUrl(raw);
-  return clean && clean.trim().length > 0 ? clean : null;
+  return clean && !isHungryAiDishAssetUrl(clean) ? clean : null;
+}
+
+/** Approval applies only to the exact primary image that was assessed. */
+export function getFeaturedHeroUrl(dish: DishDetail): string | null {
+  if (dish.heroEligible !== true || !isGenuineFeaturedMedia(dish.mediaRightsStatus)) return null;
+  return getVerifiedDishPhotoUrl(dish);
 }
 
 function formatDistanceLabel(distanceMeters?: number): string | null {
@@ -96,7 +117,11 @@ function formatDistanceLabel(distanceMeters?: number): string | null {
     : `${(distanceMeters / 1000).toFixed(1)} km`;
 }
 
-function buildLocationLabel(venue: VenueSummary, omitDistance: boolean): string {
+function buildLocationLabel(
+  venue: VenueSummary,
+  omitDistance: boolean,
+  distanceMeters?: number,
+): string {
   const address =
     venue.address?.trim() || venue.buildingName?.trim() || venue.planningArea?.trim() || "";
   const unit = venue.unitNumber?.trim();
@@ -104,7 +129,7 @@ function buildLocationLabel(venue: VenueSummary, omitDistance: boolean): string 
     unit && !address.toLowerCase().includes(unit.toLowerCase())
       ? [unit, address].filter(Boolean).join(", ")
       : address;
-  const distance = omitDistance ? null : formatDistanceLabel(venue.distanceMeters);
+  const distance = omitDistance ? null : formatDistanceLabel(distanceMeters);
   return [place, distance].filter(Boolean).join(" · ");
 }
 
@@ -123,11 +148,13 @@ function readDishesForVenue(
 // Match common CDN variants without altering the signed URL used to display the photo.
 function photoKey(url: string) {
   const [path, query] = url.split("#")[0]!.split("?");
+  // Hungry stores one object per path. Signed and cache-busting parameters never identify a new photo.
+  if (isHungryR2ImageUrl(url)) return new URL(url).pathname;
   const identity = query
     ?.split("&")
     .filter(
       (part) =>
-        !/^(w|h|width|height|quality|q|fit|format|resize|token|signature|expires|x-amz-[^=]+)=/i.test(
+        !/^(w|h|width|height|quality|q|fit|format|resize|auto|dpr|crop|utm_[^=]+|token|signature|expires|x-amz-[^=]+)=/i.test(
           part,
         ),
     )
@@ -155,9 +182,21 @@ function orderVenuePhotoDishes(dishes: readonly DishDetail[], seenUrls: Set<stri
     return (b.reviewCount ?? 0) - (a.reviewCount ?? 0);
   });
 
+  return distinctFeaturedDishes(sorted, seenUrls);
+}
+
+// Preserve the ranked order on cache replay and after image failures. Never
+// count a second rendering of the same dish or a resized copy of its photo.
+function distinctFeaturedDishes(
+  dishes: readonly DishDetail[],
+  seenUrls: Set<string>,
+): DishDetail[] {
+  const seenIds = new Set<string>();
   const uniquePhotoDishes: DishDetail[] = [];
   const seenHashes: string[] = [];
-  for (const dish of sorted) {
+  for (const dish of dishes) {
+    const id = dish.id?.trim();
+    if (!id || seenIds.has(id)) continue;
     const photoUrl = getVerifiedDishPhotoUrl(dish);
     if (!photoUrl) continue;
     const key = photoKey(photoUrl);
@@ -166,11 +205,35 @@ function orderVenuePhotoDishes(dishes: readonly DishDetail[], seenUrls: Set<stri
     if (phash && seenHashes.some((existing) => arePerceptuallyNearDuplicate(existing, phash))) {
       continue;
     }
+    seenIds.add(id);
     seenUrls.add(key);
     if (phash && HEX_DHASH_RE.test(phash)) seenHashes.push(phash);
     uniquePhotoDishes.push(dish);
   }
   return uniquePhotoDishes;
+}
+
+export function remainingFeaturedPhotos(
+  item: StallSpotlightItem,
+  failed: ReadonlySet<string>,
+): DishDetail[] {
+  const logo = sanitizeCatalogImageUrl(item.venue.logoUrl);
+  const failedKeys = new Set(Array.from(failed, photoKey));
+  const eligible = (dish: DishDetail) => {
+    if (dish.venueId !== item.venue.id || !isGenuineFeaturedMedia(dish.mediaRightsStatus))
+      return false;
+    const url = getVerifiedDishPhotoUrl(dish);
+    return url && !failedKeys.has(photoKey(url));
+  };
+  const strip = item.stripDishes.filter(eligible);
+  if (
+    !item.isVenueCover &&
+    item.heroImageUrl &&
+    item.heroImageUrl === getFeaturedHeroUrl(item.heroDish) &&
+    eligible(item.heroDish)
+  )
+    strip.unshift(item.heroDish);
+  return distinctFeaturedDishes(strip, new Set(logo ? [photoKey(logo)] : []));
 }
 
 function dishFamilyKey(dish: DishDetail): string {
@@ -184,6 +247,47 @@ function dishFamilyKey(dish: DishDetail): string {
     .split(" ")
     .slice(0, 2)
     .join(" ");
+}
+
+const SG_OUTLET_SUFFIX_RE =
+  /\b(?:clementi(?:\s*mall)?|jurong\s*(?:point|east|west)(?:\s*\d+)?|pioneer(?:\s*mall)?|boon\s*lay(?:\s*\d+)?|westgate|jem|imm|lot\s*one|bukit\s*(?:batok|panjang|timah)|tampines(?:\s*(?:mall|one|1))?|bedok(?:\s*mall)?|orchard|bugis(?:\s*(?:junction|plus|\+))?|vivocity|nex|amk\s*hub|ang\s*mo\s*kio|woodlands|causeway\s*point|northpoint(?:\s*city)?|waterway\s*point|suntec(?:\s*city)?|plaza\s*singapura|marina\s*square|parkway\s*parade|taman\s*jurong|gek\s*poh|lakeside|nanyang\s*cc|mrt(?:\s*station)?|shopping\s*centre|hawker\s*centre|food\s*court|plaza|mall)\b/gi;
+
+const COMPANY_SUFFIX_RE =
+  /\b(?:pte\.?\s*ltd\.?|private\s+limited|ltd\.?|llp|management|singapore)\b/gi;
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+export function spotlightBrandKey(venue: VenueSummary): string {
+  const brandKey = getVenueBrandKey(venue);
+  if (brandKey.startsWith("logo:")) return brandKey;
+
+  const fallback = venue.name.trim().toLowerCase().replace(/\s+/g, " ");
+  let cleaned = venue.name
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")
+    .replace(/@.*$/g, " ")
+    .replace(/\s+at\s+.+$/g, " ")
+    .replace(/\s+[-–—]\s+.+$/g, " ")
+    .replace(COMPANY_SUFFIX_RE, " ");
+
+  for (const place of [venue.buildingName, venue.planningArea]) {
+    const trimmed = place?.trim();
+    if (!trimmed) continue;
+    const candidate = cleaned.replace(new RegExp(`\\b${escapeRegex(trimmed)}\\b`, "gi"), " ");
+    if (candidate.replace(/[^a-z0-9]/gi, "").length >= 2) {
+      cleaned = candidate;
+    }
+  }
+
+  const withoutOutlet = cleaned.replace(SG_OUTLET_SUFFIX_RE, " ");
+  if (withoutOutlet.replace(/[^a-z0-9]/gi, "").length >= 2) {
+    cleaned = withoutOutlet;
+  }
+
+  const normalized = cleaned.replace(/[^a-z0-9]+/g, " ").trim();
+  return `name:${normalized.length >= 2 ? normalized : fallback}`;
 }
 
 /**
@@ -410,14 +514,15 @@ export function bayesianStallRating(rating?: number, reviewCount = 0): number {
   return Math.max(0, Math.min(1, (shrunk - 3.0) / 2.0));
 }
 
-function computeStallPersonalScore(
-  item: StallSpotlightItem,
+export function computeStallPersonalScore(
+  item: StallSpotlightItem & { resolvedDistanceMeters?: number },
   profile?: UserProfile,
   preferenceState?: PreferenceStateV3,
   recentVenueSet?: ReadonlySet<string>,
+  engagedVenueIds?: ReadonlySet<string>,
 ): number {
   const dishes = [item.heroDish, ...item.stripDishes];
-  const hasTaste = Boolean(profile) && !isNeutralTasteVector(profile?.tasteVector);
+  const hasTaste = Boolean(profile && !isNeutralTasteVector(profile.tasteVector));
   const hasV3 = Boolean(preferenceState && hasActivePreferenceSignals(preferenceState));
 
   let bestTaste = 0;
@@ -425,8 +530,15 @@ function computeStallPersonalScore(
   const families = new Set<string>();
   let budgetFitCount = 0;
   let pricedCount = 0;
+  const favSet = profile?.favouriteDishIds?.length ? new Set(profile.favouriteDishIds) : null;
+  const revSet = profile?.reviewedDishIds?.length ? new Set(profile.reviewedDishIds) : null;
+  let hasDishEngagement = Boolean(engagedVenueIds?.has(item.id));
+
   for (const dish of dishes) {
     families.add(dishFamilyKey(dish));
+    if (favSet?.has(dish.id) || revSet?.has(dish.id)) {
+      hasDishEngagement = true;
+    }
     if (dish.price > 0) {
       pricedCount += 1;
       if (profile?.maxDishBudget && dish.price <= profile.maxDishBudget) {
@@ -447,33 +559,42 @@ function computeStallPersonalScore(
     }
   }
 
+  const tasteCompatibility =
+    hasV3 && hasTaste
+      ? bestV3 * 0.55 + bestTaste * 0.45
+      : hasV3
+        ? bestV3
+        : hasTaste
+          ? bestTaste
+          : 0.5;
   const qualityNorm =
     typeof item.averageQualityScore === "number" ? item.averageQualityScore / 100 : 0.65;
-  const coverBonus = item.isVenueCover ? 0.05 : 0;
+  const distMeters = item.resolvedDistanceMeters ?? item.venue.distanceMeters;
+  const distanceNorm =
+    typeof distMeters === "number" && Number.isFinite(distMeters)
+      ? Math.max(0, 1 - Math.min(distMeters, 5000) / 5000)
+      : 0;
   const bayesianRating = bayesianStallRating(item.rating, item.reviewCount);
+  const budgetFit = profile?.maxDishBudget && pricedCount > 0 ? budgetFitCount / pricedCount : 0.5;
   const menuVariety = Math.min(1, families.size / 6);
   const photoDepth = Math.min(1, item.photoDishCount / 10);
-  const distanceNorm =
-    typeof item.venue.distanceMeters === "number" && Number.isFinite(item.venue.distanceMeters)
-      ? Math.max(0, 1 - Math.min(item.venue.distanceMeters, 5000) / 5000)
-      : 0;
-  const budgetFit = profile?.maxDishBudget && pricedCount > 0 ? budgetFitCount / pricedCount : 0.5;
+  const discoveryVariety = menuVariety * 0.6 + photoDepth * 0.4;
+  const engagementScore = hasDishEngagement ? 1 : 0;
+
   const openAdjustment = item.isVerifiedClosed === true ? -0.18 : 0.04;
   // Bounded penalty so mega-chains with studio photos do not crowd out quality hawkers/independents.
   const chainPenalty = isLikelyMegaChain(item.venue.name) ? 0.08 : 0;
   const rotationPenalty = recentVenueSet?.has(item.id) ? 0.25 : 0;
 
   return (
-    bestV3 * (hasV3 ? 0.26 : 0) +
-    bestTaste * (hasTaste ? 0.24 : 0) +
-    qualityNorm * 0.16 +
-    bayesianRating * 0.14 +
-    menuVariety * 0.08 +
-    photoDepth * 0.06 +
-    distanceNorm * 0.05 +
-    budgetFit * 0.05 +
-    openAdjustment +
-    coverBonus -
+    tasteCompatibility * 0.3 +
+    qualityNorm * 0.2 +
+    distanceNorm * 0.15 +
+    bayesianRating * 0.1 +
+    budgetFit * 0.1 +
+    discoveryVariety * 0.1 +
+    engagementScore * 0.05 +
+    openAdjustment -
     chainPenalty -
     rotationPenalty
   );
@@ -539,6 +660,10 @@ export function selectTopPhotoRichStalls(params: {
   profile?: UserProfile;
   preferenceState?: PreferenceStateV3;
   recentlyShownVenueIds?: readonly string[];
+  engagedVenueIds?: ReadonlySet<string>;
+  userOrigin?: Coordinate;
+  buildingCoordinatesById?: ReadonlyMap<string, Coordinate>;
+  onlyOpen?: boolean;
   now?: Date;
 }): StallSpotlightItem[] {
   const {
@@ -552,52 +677,41 @@ export function selectTopPhotoRichStalls(params: {
     profile,
     preferenceState,
     recentlyShownVenueIds,
-    now,
+    engagedVenueIds,
+    userOrigin,
+    buildingCoordinatesById,
+    onlyOpen = true,
+    now = new Date(),
   } = params;
 
   const permitted = (rights?: string) =>
     isGenuineFeaturedMedia(rights) || (allowLegacyMockMedia && !rights);
   const uniqueVenues = Array.from(new Map(venues.map((venue) => [venue.id, venue])).values());
-  const byBrand = new Map<string, StallSpotlightItem>();
+  const byBrand = new Map<string, StallSpotlightItem & { resolvedDistanceMeters?: number }>();
   for (const venue of uniqueVenues) {
+    if (onlyOpen && !isVenueOpenNow(venue, now)) continue;
     const rawDishes = readDishesForVenue(dishesByVenueId, venue.id);
-    if (rawDishes.length < MIN_STRIP_DISHES) continue;
+    if (rawDishes.length < MIN_STRIP_DISHES + 1) continue;
     const logo = sanitizeCatalogImageUrl(venue.logoUrl);
     const seenUrls = new Set(logo ? [photoKey(logo)] : []);
     const eligibleDishes = rawDishes.filter(
       (dish) =>
         dish.venueId === venue.id &&
         permitted(dish.mediaRightsStatus) &&
-        hasVerifiedDietaryEvidence(dish, dietaryPreferences),
+        hasVerifiedDietaryEvidence(dish, dietaryPreferences, {
+          strictProvenance: true,
+          nowMs: now?.getTime(),
+        }),
     );
     const photoDishes = orderVenuePhotoDishes(eligibleDishes, seenUrls);
-    if (photoDishes.length < MIN_STRIP_DISHES) continue;
+    if (photoDishes.length < MIN_STRIP_DISHES + 1) continue;
 
-    const rawCover = permitted(venue.mediaRightsStatus)
-      ? sanitizeCatalogImageUrl(
-          getDiscoverCardImage([{ imageUrl: venue.imageUrl, imageSourceType: "venue" }]).imageUrl,
-        )
-      : null;
-    // A venue cover can itself be a menu image. Never reintroduce a filtered dish as hero.
-    const coverKey = rawCover && photoKey(rawCover);
-    const isVenueCover =
-      !!coverKey &&
-      !seenUrls.has(coverKey) &&
-      !rawDishes.some((dish) =>
-        getDishImageCandidates(dish).some(
-          ({ imageUrl }) => imageUrl && photoKey(imageUrl.trim()) === coverKey,
-        ),
-      );
-    const heroDish = photoDishes[0]!;
-    if (
-      !isVenueCover &&
-      (!allowLegacyMockMedia ? heroDish.heroEligible !== true : heroDish.heroEligible === false)
-    ) {
-      continue;
-    }
-    const heroImageUrl = isVenueCover ? rawCover : getVerifiedDishPhotoUrl(heroDish);
-    const stripStart = isVenueCover ? 0 : 1;
-    const stripCandidates = photoDishes.slice(stripStart);
+    // Venue covers have no URL-specific quality assessment in the current contract.
+    // Keep the cover out of the five-photo count, even for licensed venues.
+    const heroDish = photoDishes.find((dish) => getFeaturedHeroUrl(dish) !== null);
+    if (!heroDish) continue;
+    const heroImageUrl = getFeaturedHeroUrl(heroDish);
+    const stripCandidates = photoDishes.filter((dish) => dish !== heroDish);
     const personalScores = new Map<string, number>();
     for (const d of stripCandidates) {
       personalScores.set(d.id, computeDishPersonalScore(d, venue, profile, preferenceState));
@@ -606,16 +720,28 @@ export function selectTopPhotoRichStalls(params: {
     const stripDishes = stripPool.slice(0, maxDishesPerStall);
     if (!heroImageUrl || stripDishes.length < MIN_STRIP_DISHES) continue;
 
+    const buildingCoordinate =
+      buildingCoordinatesById?.get(venue.buildingId) ??
+      getBuildingById(venue.buildingId)?.coordinate;
+    const resolvedDistanceMeters = resolveVenueDistanceMeters(
+      userOrigin,
+      venue,
+      buildingCoordinate,
+    );
+
     // Compare branches only after eligibility, so an ineligible outlet cannot hide a valid one.
-    const brandKey = canonicalFeaturedBrandKey(venue.name);
+    // Always keep the closest outlet of the same brand.
+    const brandKey = spotlightBrandKey(venue);
     const existing = byBrand.get(brandKey);
+    const existingDist = existing?.resolvedDistanceMeters ?? Number.POSITIVE_INFINITY;
+    const nextDist = resolvedDistanceMeters ?? Number.POSITIVE_INFINITY;
     if (
       existing &&
-      (existing.photoDishCount > photoDishes.length ||
-        (existing.photoDishCount === photoDishes.length &&
-          (existing.venue.distanceMeters ?? Infinity) <= (venue.distanceMeters ?? Infinity)))
-    )
+      (existingDist < nextDist ||
+        (existingDist === nextDist && existing.photoDishCount >= photoDishes.length))
+    ) {
       continue;
+    }
 
     const qualityValues = photoDishes
       .map((dish) => dish.imageQualityScore)
@@ -633,23 +759,29 @@ export function selectTopPhotoRichStalls(params: {
       typeof googleReviewCount === "number" &&
       Number.isSafeInteger(googleReviewCount) &&
       googleReviewCount > 0;
+    const hasOpenEvidence = Boolean(
+      venue.operatingHours?.trim() || venue.openingSchedule || venue.closureNotice?.trim(),
+    );
+    const openStatus = hasOpenEvidence
+      ? resolveStallOpenInfo({ venue, now }).openState.status
+      : "unknown";
     byBrand.set(brandKey, {
       id: venue.id,
       venue,
       heroImageUrl,
       heroDish,
-      isVenueCover,
+      isVenueCover: false,
       stripDishes,
       photoDishCount: photoDishes.length,
       rating: hasRating ? googleRating : undefined,
       reviewCount: hasRating ? googleReviewCount : 0,
-      locationLabel: buildLocationLabel(venue, omitDistance),
+      locationLabel: buildLocationLabel(venue, omitDistance, resolvedDistanceMeters),
+      resolvedDistanceMeters,
       kickerLabel:
-        venue.cuisineTags?.[0]?.trim() ||
-        (!isVenueCover && heroDish.foodTypeTag?.trim()) ||
-        "Featured stall",
+        venue.cuisineTags?.[0]?.trim() || heroDish.foodTypeTag?.trim() || "Featured stall",
       averageQualityScore,
-      isVerifiedClosed: resolveFeaturedClosedStatus(venue, now),
+      isVerifiedClosed: openStatus === "closed",
+      isVerifiedOpen: openStatus === "open",
     });
   }
 
@@ -663,7 +795,7 @@ export function selectTopPhotoRichStalls(params: {
     const recentSet = new Set(recentlyShownVenueIds ?? []);
     const scored = candidates.map((item) => ({
       item,
-      score: computeStallPersonalScore(item, profile, preferenceState, recentSet),
+      score: computeStallPersonalScore(item, profile, preferenceState, recentSet, engagedVenueIds),
     }));
     scored.sort((a, b) => {
       const diff = b.score - a.score;
@@ -679,18 +811,15 @@ export function selectTopPhotoRichStalls(params: {
   }
 
   candidates.sort((a, b) => {
+    const distDiff =
+      (a.resolvedDistanceMeters ?? Number.POSITIVE_INFINITY) -
+      (b.resolvedDistanceMeters ?? Number.POSITIVE_INFINITY);
+    if (distDiff !== 0) return distDiff;
     const photoDiff = b.photoDishCount - a.photoDishCount;
     if (photoDiff !== 0) return photoDiff;
-    const coverDiff = Number(b.isVenueCover) - Number(a.isVenueCover);
-    if (coverDiff !== 0) return coverDiff;
     const ratingDiff = (b.rating ?? 0) - (a.rating ?? 0);
     if (ratingDiff !== 0) return ratingDiff;
-    const reviewDiff = b.reviewCount - a.reviewCount;
-    if (reviewDiff !== 0) return reviewDiff;
-    return (
-      (a.venue.distanceMeters ?? Number.POSITIVE_INFINITY) -
-      (b.venue.distanceMeters ?? Number.POSITIVE_INFINITY)
-    );
+    return b.reviewCount - a.reviewCount;
   });
 
   return candidates.slice(0, limit);

@@ -97,7 +97,7 @@ before(async () => {
 
 beforeEach(async () => {
   resetSharedReads();
-  (await import("@/features/discover/topPicksNearbyCache")).clearTopPicksNearbyCache();
+  (await import("@/features/discover/useTopPicksNearby")).clearTopPicksNearbyCache();
   await clearCachedDiscoverFeed();
   await m.sessions.enterScenario("user");
   m.provider.setSupabaseServiceProvider();
@@ -130,12 +130,22 @@ afterEach(async () => {
 });
 
 test("State 1: 3+ eligible picks shows Your top 3", async () => {
+  const { useHomeVarietyStore } = await import("@/store/useHomeVarietyStore");
+  useHomeVarietyStore.setState({ recentShownIds: [], avoidIds: [] });
   serveFeed([mealRow(1), mealRow(2), mealRow(3), mealRow(4)]);
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   await m.renderKit.settle();
   const card = document.querySelector('[data-testid="home-top-picks-hero"]');
   assert.ok(card);
   assert.match(card.textContent ?? "", /Your top 3 for/);
+  // This renderer supplies no native window measurements. Even if the same
+  // dishes are raw rail candidates, none can have a qualifying impression.
+  const rows = Array.from(card.querySelectorAll('[data-testid^="top-picks-dish-"]'));
+  assert.equal(rows.length, 3);
+  for (const row of rows) {
+    const id = row.getAttribute("data-testid")!.slice("top-picks-dish-".length);
+    assert.ok(!useHomeVarietyStore.getState().recentShownIds.includes(id), id);
+  }
 });
 
 test("State 2: 2 eligible picks shows both without padding", async () => {
@@ -176,7 +186,7 @@ test("State 4: 0 eligible picks explains why and offers recovery action", async 
   const browseBtn = view.findByTestId("top-picks-browse-wider");
   assert.ok(browseBtn);
   await view.press(browseBtn);
-  assert.equal(view.navigation.calls.at(-1)?.args[0], "QuickBites");
+  assert.equal(view.navigation.calls.at(-1)?.args[0], "SearchResults");
 });
 
 test("State 5: cold-start user with no taste profile still sees contextual Top 3 picks", async () => {
@@ -204,13 +214,60 @@ test("State 6: dietary preferences enabled keeps Top 3 visible with compliant di
     },
   }));
   serveFeed([mealRow(1), mealRow(2), mealRow(3)], ["dish-1", "dish-3"]);
+  const restrictedRows = [1, 2, 3, 4, 5].map((index) => ({
+    ...nearbyMeal(index),
+    dish_name: index === 5 ? mealRow(1).top_dish_name : mealRow(index).top_dish_name,
+    dietary_flags: ["halal"],
+    certification_status: index === 2 ? "muslim_owned" : "muis_halal",
+    certification_scope: "outlet",
+    dietary_claims: [
+      {
+        dish_id: nearbyMeal(index).dish_id,
+        venue_id: index === 4 ? "previous-outlet" : nearbyMeal(index).venue_id,
+        requirement: "halal",
+        status: "verified",
+        source_type: "certification",
+        source_reference: `fixture-certificate-${index}`,
+        verified_at: "2020-01-01T00:00:00Z",
+        expires_at: "2099-01-01T00:00:00Z",
+        scope: "outlet",
+      },
+    ],
+  }));
+  fake.rpc.get_top_picks_nearby_v1 = () => ({
+    data: restrictedRows.map((row, i) => (i === 0 ? { ...row, dietary_claims: [] } : row)),
+    error: null,
+  });
+  fake.tables.dishes = () => ({
+    data: restrictedRows.map((row, i) => ({
+      ...row,
+      id: row.dish_id,
+      description: i === 4 ? "Contains pork" : undefined,
+    })),
+    error: null,
+  });
   const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
   await m.renderKit.settle();
   const card = document.querySelector('[data-testid="home-top-picks-hero"]');
   assert.ok(card, view.text().slice(0, 300));
   assert.match(card.textContent ?? "", /Stall 1/);
   assert.match(card.textContent ?? "", /Stall 3/);
-  assert.doesNotMatch(card.textContent ?? "", /Stall 2/);
+  assert.doesNotMatch(card.textContent ?? "", /Stall [245]/);
+});
+
+test("Top 3 excludes tag-only results even when the fallback feed supplies the same dietary flag", async () => {
+  m.useProfileStore.setState((state) => ({
+    profile: { ...state.profile, dietaryPreferences: ["halal"] },
+  }));
+  serveFeed([mealRow(1)], ["dish-1"]);
+  fake.rpc.get_top_picks_nearby_v1 = () => ({
+    data: [{ ...nearbyMeal(), dietary_flags: ["halal"] }],
+    error: null,
+  });
+  const view = await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await m.renderKit.settle();
+  assert.equal(document.querySelector('[data-testid="home-top-picks-hero"]'), null);
+  assert.ok(view.findByTestId("home-top-picks-empty"), view.text().slice(0, 300));
 });
 
 test("State 7: availability failure shows recoverable retry state and reloads on tap", async () => {
@@ -235,8 +292,8 @@ test("State 7: availability failure shows recoverable retry state and reloads on
   assert.ok(card, view.text().slice(0, 300));
 });
 
-function nearbyMeal() {
-  const row = mealRow(1);
+function nearbyMeal(index = 1) {
+  const row = mealRow(index);
   return {
     ...row,
     dish_id: row.top_dish_id,
@@ -321,6 +378,8 @@ test("refresh still changes the visible picks after cycling through every meal",
     [...document.querySelectorAll('[data-testid^="top-picks-dish-"]')]
       .map((el) => el.getAttribute("data-testid"))
       .sort();
+  const analytics = await import("@/lib/analytics");
+  analytics.clearTrackedAnalyticsEvents();
   for (let n = 0; n < 5; n++) {
     const before = visible();
     assert.equal(before.length, 3);
@@ -328,4 +387,28 @@ test("refresh still changes the visible picks after cycling through every meal",
     await m.renderKit.settle();
     assert.notDeepEqual(visible(), before);
   }
+  // This test never supplies native layout measurements. Cycling through every
+  // pick must still work, without assigning a synthetic rejection to pick #1.
+  const events = analytics.getTrackedAnalyticsEvents();
+  assert.equal(events.filter((e) => e.event === "top_picks_refresh_cycle").length, 5);
+  assert.equal(events.filter((e) => e.event === "rec_negative_signal").length, 0);
+});
+
+test("Top 3 checks outlet-bound serving descriptions even without dietary filters", async () => {
+  serveFeed([]);
+  const rows = [nearbyMeal(1), nearbyMeal(2)];
+  fake.rpc.get_top_picks_nearby_v1 = () => ({ data: rows, error: null });
+  fake.tables.dishes = () => ({
+    data: rows.map((row) => ({
+      id: row.dish_id,
+      venue_id: row.venue_id,
+      description: row === rows[0] ? "Serves 4 people" : "Individual portion",
+    })),
+    error: null,
+  });
+  await m.renderKit.render(createElement(m.DiscoverEntryScreen));
+  await m.renderKit.settle();
+  const card = document.querySelector('[data-testid="home-top-picks-hero"]');
+  assert.match(card?.textContent ?? "", /Stall 2/);
+  assert.doesNotMatch(card?.textContent ?? "", /Stall 1/);
 });

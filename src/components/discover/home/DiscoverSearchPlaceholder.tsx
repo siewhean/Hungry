@@ -1,4 +1,4 @@
-import { TextInput } from "react-native";
+import { TextInput, useWindowDimensions } from "react-native";
 
 import { useMovingSearchPlaceholder } from "@/features/search/useMovingSearchPlaceholder";
 import { useHungryTheme } from "@/theme";
@@ -14,7 +14,7 @@ const DISCOVER_SEARCH_PLACEHOLDER_PHRASES = [
 /** Phone widths under this get phrases short enough to fit beside the search icon. */
 export const NARROW_SEARCH_WIDTH = 360;
 const NARROW_SEARCH_PLACEHOLDER_PHRASES = [
-  "Dishes or stalls",
+  "Search dishes or stalls",
   "Try laksa nearby",
   "Search mee pok",
   "What's near you?",
@@ -29,8 +29,12 @@ export function DiscoverSearchPlaceholder({
   isNarrow: boolean;
 }) {
   const { palette, typography } = useHungryTheme();
+  const { width } = useWindowDimensions();
+  const useShortPhrases = isNarrow || width < 420;
   const movingSearchPlaceholder = useMovingSearchPlaceholder({
-    phrases: isNarrow ? NARROW_SEARCH_PLACEHOLDER_PHRASES : DISCOVER_SEARCH_PLACEHOLDER_PHRASES,
+    phrases: useShortPhrases
+      ? NARROW_SEARCH_PLACEHOLDER_PHRASES
+      : DISCOVER_SEARCH_PLACEHOLDER_PHRASES,
     enabled: isActive,
     tickMs: 88,
     revealStepMs: 88,

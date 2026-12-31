@@ -60,6 +60,8 @@ function makeItem(index: number): StallSpotlightItem {
     tasteTags: ["Rich"],
     tasteVector: NEUTRAL,
     dietaryFlags: [],
+    heroEligible: true,
+    mediaRightsStatus: "brand_official",
     mustOrder: d === 1,
     availabilityFlags: ["available"],
     gallery: [`https://cdn.example.com/${venueId}-d${d}.jpg`],
@@ -82,7 +84,7 @@ function makeItem(index: number): StallSpotlightItem {
   };
 }
 
-test("StallSpotlightSection renders 5 cards with horizontal dish strip and docked stall footer", async () => {
+test("StallSpotlightSection renders 5 cards with docked stall header at top and horizontal dish strip", async () => {
   const items = [1, 2, 3, 4, 5].map(makeItem);
   const openedDishes: string[] = [];
   const openedVenues: string[] = [];
@@ -115,6 +117,10 @@ test("StallSpotlightSection renders 5 cards with horizontal dish strip and docke
   assert.equal(parseFloat(card.style.minHeight), Math.round(width * 1.23));
   assert.equal(card.style.height, "");
   const hero = view.findByTestId("stall-spotlight-hero-spot-1")!;
+  const header = view.findByTestId("stall-spotlight-header-spot-1")!;
+  const strip = view.findByTestId("stall-spotlight-dishes-scroll-spot-1")!;
+  assert.ok(header.compareDocumentPosition(hero) & Node.DOCUMENT_POSITION_FOLLOWING);
+  assert.ok(hero.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING);
   assert.equal(parseFloat(hero.style.paddingTop), Math.round(width * 0.2));
   const fourthVisible = width - 2 - spacing[3] - 3 * (tileWidth + spacing[2]);
   assert.ok(fourthVisible >= spacing[4] && fourthVisible < tileWidth);
@@ -131,7 +137,7 @@ test("StallSpotlightSection renders 5 cards with horizontal dish strip and docke
   await view.unmount();
 });
 
-test("a venue cover identifies the stall and omits dish claims and unverified ratings", async () => {
+test("cached venue covers are replaced by an approved menu dish without showing unverified ratings", async () => {
   const item = makeItem(1);
   item.isVenueCover = true;
   item.heroImageUrl = "https://cdn.example.com/spot-1-hero.jpg";
@@ -146,11 +152,34 @@ test("a venue cover identifies the stall and omits dish claims and unverified ra
     />,
   );
   const hero = view.findByTestId("stall-spotlight-hero-spot-1")!;
-  assert.equal(hero.getAttribute("aria-label"), "Open Spotlight Stall 1");
-  assert.match(hero.textContent ?? "", /Spotlight Stall 1/);
-  assert.doesNotMatch(hero.textContent ?? "", /Dish 1-1|5.50/);
+  assert.match(hero.getAttribute("aria-label") ?? "", /Open Spotlight Stall 1, Dish 1-1/);
+  assert.match(hero.textContent ?? "", /Dish 1-1/);
   assert.doesNotMatch(view.text(), /4\.4|Top 1 photo menus/);
-  assert.ok(view.findByTestId("stall-spotlight-dish-spot-1-d1"));
+  assert.equal(view.findByTestId("stall-spotlight-dish-spot-1-d1"), null);
+  await view.unmount();
+});
+
+test("Open now pill renders in top header only when verified open and not closed", async () => {
+  const openItem = { ...makeItem(1), isVerifiedOpen: true, isVerifiedClosed: false };
+  const closedItem = { ...makeItem(2), isVerifiedOpen: true, isVerifiedClosed: true };
+  const unknownItem = { ...makeItem(3), isVerifiedOpen: false, isVerifiedClosed: false };
+  const view = await render(
+    <StallSpotlightSection
+      items={[openItem, closedItem, unknownItem]}
+      cardWidth={340}
+      onOpenDish={() => {}}
+      onOpenVenue={() => {}}
+    />,
+  );
+  assert.ok(view.findByTestId("stall-spotlight-open-spot-1"));
+  assert.equal(view.findByTestId("stall-spotlight-closed-spot-1"), null);
+  assert.ok(view.findByLabel(/View Spotlight Stall 1, Open now/));
+
+  assert.ok(view.findByTestId("stall-spotlight-closed-spot-2"));
+  assert.equal(view.findByTestId("stall-spotlight-open-spot-2"), null);
+
+  assert.equal(view.findByTestId("stall-spotlight-open-spot-3"), null);
+  assert.equal(view.findByTestId("stall-spotlight-closed-spot-3"), null);
   await view.unmount();
 });
 
@@ -199,17 +228,28 @@ test("a lost fifth photo hides that card, then its section, until fresh images a
   assert.equal(view.findByTestId("stall-spotlight-section"), null);
   const fresh = makeItem(2);
   fresh.heroImageUrl = "https://cdn.example.com/spot-2-new-cover.jpg";
-  fresh.isVenueCover = true;
+  fresh.heroDish.imageUrl = fresh.heroImageUrl;
   await view.rerender(section([fresh]));
   assert.ok(view.findByTestId("stall-spotlight-card-spot-2"));
   await view.unmount();
 });
 
-test("a broken stall cover promotes a dish and preserves four other tiles", async () => {
+function sixPhotoItem() {
   const item = makeItem(1);
-  item.isVenueCover = true;
-  item.heroImageUrl = "https://cdn.example.com/spot-1-cover.jpg";
   item.stripDishes.unshift(item.heroDish);
+  item.heroDish = {
+    ...item.heroDish,
+    name: "Dish 1-6",
+    id: "spot-1-d6",
+    imageUrl: "https://cdn.example.com/spot-1-d6.jpg",
+  };
+  item.heroImageUrl = item.heroDish.imageUrl ?? null;
+  item.photoDishCount = 6;
+  return item;
+}
+
+test("a broken hero promotes an assessed dish and preserves four other tiles", async () => {
+  const item = sixPhotoItem();
   const view = await render(section([item]));
   await failPhoto(view.findByTestId("stall-spotlight-hero-spot-1"));
   assert.ok(view.findByLabel(/Open Spotlight Stall 1, Dish 1-1/));
@@ -221,18 +261,12 @@ test("a broken stall cover promotes a dish and preserves four other tiles", asyn
 });
 
 test("a broken tile drops out alone when five other photos remain", async () => {
-  const item = makeItem(1);
-  item.isVenueCover = true;
-  item.heroImageUrl = "https://cdn.example.com/spot-1-cover.jpg";
-  item.stripDishes.unshift(item.heroDish);
+  const item = sixPhotoItem();
   const view = await render(section([item]));
   await failPhoto(view.findByTestId("stall-spotlight-dish-spot-1-d3"));
   assert.equal(view.findByTestId("stall-spotlight-dish-spot-1-d3"), null);
   assert.ok(view.findByTestId("stall-spotlight-dish-spot-1-d4"));
-  assert.equal(
-    view.findByTestId("stall-spotlight-hero-spot-1")?.getAttribute("aria-label"),
-    "Open Spotlight Stall 1",
-  );
+  assert.ok(view.findByLabel(/Open Spotlight Stall 1, Dish 1-6/));
   await view.unmount();
 });
 
@@ -277,17 +311,23 @@ test("renders right-edge scroll peek fade when more than 3 dishes exist in the s
   await view.unmount();
 });
 
-test("a failed cover cannot promote strip-only photos into the hero", async () => {
+test("failed hero cannot promote strip-only or unscored photos, even with five alternatives", async () => {
+  for (const heroEligible of [false, undefined]) {
+    const item = sixPhotoItem();
+    item.stripDishes = item.stripDishes.map((dish) => ({ ...dish, heroEligible }));
+    const view = await render(section([item]));
+    await failPhoto(view.findByTestId("stall-spotlight-hero-spot-1"));
+    assert.equal(view.findByTestId("stall-spotlight-section"), null);
+    await view.unmount();
+  }
+});
+
+test("a changed cached URL cannot reuse the approval of a different hero", async () => {
   const item = makeItem(1);
-  item.isVenueCover = true;
-  item.heroImageUrl = "https://cdn.example.com/spot-1-cover.jpg";
-  item.stripDishes = [item.heroDish, ...item.stripDishes].map((dish) => ({
-    ...dish,
-    heroEligible: false,
-  }));
+  item.heroImageUrl = "https://cdn.example.com/spot-1-other.jpg";
   const view = await render(section([item]));
-  await failPhoto(view.findByTestId("stall-spotlight-hero-spot-1"));
   assert.equal(view.findByTestId("stall-spotlight-section"), null);
+  await view.unmount();
 });
 
 test("renders skeleton while loading with no items, and hides when loading finishes empty", async () => {
@@ -373,9 +413,12 @@ test("A1: FeaturedStallFeedItem preserves images offline, retries once online, a
   await failPhoto(offlineView.findByTestId("stall-spotlight-hero-spot-1"));
   assert.ok(offlineView.findByTestId("stall-spotlight-hero-spot-1"), "preserved while offline");
   assert.equal(unusableIds.length, 0);
-  await offlineView.unmount();
-
-  const onlineView = await render(
+  const image = (id: string) => offlineView.findByTestId(id)?.querySelector("[data-uri]");
+  const interrupted = image("stall-spotlight-hero-spot-1");
+  const healthy = image("stall-spotlight-dish-spot-1-d3");
+  assert.ok(interrupted && healthy);
+  const onlineView = offlineView;
+  await onlineView.rerender(
     <FeaturedStallFeedItem
       item={item}
       cardWidth={340}
@@ -385,6 +428,8 @@ test("A1: FeaturedStallFeedItem preserves images offline, retries once online, a
       onOpenVenue={() => {}}
     />,
   );
+  assert.ok(interrupted !== image("stall-spotlight-hero-spot-1"), "reload interrupted hero");
+  assert.ok(healthy === image("stall-spotlight-dish-spot-1-d3"), "retain loaded tile");
   // First error triggers bounded retry (still visible).
   await failPhoto(onlineView.findByTestId("stall-spotlight-hero-spot-1"));
   assert.ok(onlineView.findByTestId("stall-spotlight-hero-spot-1"), "first error retries once");
@@ -417,4 +462,43 @@ test("C2 renders hero, dish tiles, and stall footer cleanly with aligned 55% ske
   );
   assert.ok(skel.findByTestId("stall-spotlight-skeleton"));
   await skel.unmount();
+});
+
+test("cached Featured rows cannot count duplicate, unrelated or unlicensed photos toward five", async () => {
+  for (const defect of [
+    "resized",
+    "cdn variant",
+    "padded ID",
+    "same dish",
+    "other stall",
+    "unknown rights",
+    "logo",
+    "similar hash",
+  ]) {
+    const item = makeItem(1);
+    const tile = item.stripDishes[0]!;
+    if (defect === "resized") tile.imageUrl = item.heroImageUrl + "?width=500";
+    if (defect === "cdn variant") tile.imageUrl = item.heroImageUrl + "?auto=format&dpr=2&w=500";
+    if (defect === "padded ID") tile.id = " " + item.heroDish.id + " ";
+    if (defect === "same dish") tile.id = item.heroDish.id;
+    if (defect === "other stall") tile.venueId = makeItem(2).venue.id;
+    if (defect === "unknown rights") tile.mediaRightsStatus = undefined;
+    if (defect === "logo") item.venue.logoUrl = tile.imageUrl;
+    if (defect === "similar hash") {
+      tile.imagePerceptualHash = "1234567890abcdef";
+      item.heroDish.imagePerceptualHash = "1234567890abcdee";
+    }
+    const view = await render(section([item]));
+    assert.equal(view.findByTestId("stall-spotlight-section") === null, true, defect);
+    await view.unmount();
+  }
+});
+
+test("a cached hero from a different outlet promotes an approved local dish when five remain", async () => {
+  const item = sixPhotoItem();
+  item.heroDish.venueId = makeItem(2).venue.id;
+  const view = await render(section([item]));
+  assert.ok(view.findByLabel(/Open Spotlight Stall 1, Dish 1-1/));
+  assert.equal(view.findByTestId("stall-spotlight-dish-spot-1-d1"), null);
+  await view.unmount();
 });

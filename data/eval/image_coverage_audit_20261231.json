@@ -1,0 +1,1558 @@
+{
+  "generated_at": "2026-12-31T10:44:21.039Z",
+  "read_only_live": true,
+  "named_dishes_count": 40,
+  "named_dishes": [
+    {
+      "source_group": "named_dishes",
+      "hub": "Yishun",
+      "dish_id": "dsh-5651f3c320d7d4f2cc6fdab3",
+      "dish_name": "Egg Fried Rice with Grilled Chicken",
+      "venue_id": "ven-NW17308C000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://media.usehungry.com/catalog/dish-assets/9b961161-e498-5c52-b1c8-be9cf7b1939c/v1/detail.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "ai_illustrative",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ai_illustrative"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Bedok",
+      "dish_id": "dsh-5750cf2ed1853e812b0e6f2a",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SE16815V000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Changi",
+      "dish_id": "dsh-58c5bf0a35ac04527456130d",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SE23O34V000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Serangoon",
+      "dish_id": "dsh-58dad09a005054e69007e94e",
+      "dish_name": "Spaghetti Carbonara",
+      "venue_id": "ven-SE10542N000",
+      "venue_name": "Swensen’s NEX",
+      "food_category": "Western",
+      "cuisine_tags": [
+        "Pasta, Lasagna & Baked Rice",
+        "Ice Cream, Gelato & Froyo",
+        "Western Cuisine"
+      ],
+      "image_url": null,
+      "media_approved_for_display": false,
+      "media_rights_status": "unverified",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": null,
+      "content_type": null,
+      "classified_status": "missing_url"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Bukit Batok",
+      "dish_id": "dsh-58ecc310e6e682b3eb89e10d",
+      "dish_name": "Egg Fried Rice HE with Grilled Chicken",
+      "venue_id": "ven-NW05100N000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Zi Char & Seafood",
+        "Fried Rice",
+        "Ayam Penyet & Ayam Bakar"
+      ],
+      "image_url": "https://pub-c1fce340eb504fc7a0d9a52d4b151a01.r2.dev/catalogue/curated/419f5c3c657fa6ffad629b90492bb1cb255848f30814d3d247b960f20f6c69a4.jpg",
+      "media_approved_for_display": true,
+      "media_rights_status": "operator_owned",
+      "hero_eligible": true,
+      "image_quality_score": 100,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/jpeg",
+      "classified_status": "ok_r2"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Jurong East",
+      "dish_id": "dsh-5a2556177f93fd76e698db02",
+      "dish_name": "Egg Fried Rice with Seasoned Prawns",
+      "venue_id": "ven-SW25118E000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Prawn.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 85,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Bukit Batok",
+      "dish_id": "dsh-5a39ba95633659e47728f6b6",
+      "dish_name": "Salted Egg Fried Rice",
+      "venue_id": "ven-NW05100N000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Zi Char & Seafood",
+        "Fried Rice",
+        "Ayam Penyet & Ayam Bakar"
+      ],
+      "image_url": null,
+      "media_approved_for_display": false,
+      "media_rights_status": "unverified",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": null,
+      "content_type": null,
+      "classified_status": "missing_url"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Bishan",
+      "dish_id": "dsh-5b93fe4fee83ce7ebe4f3d01",
+      "dish_name": "Egg Fried Rice with Grilled Chicken",
+      "venue_id": "ven-W03444N000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://media.usehungry.com/catalog/dish-assets/9b961161-e498-5c52-b1c8-be9cf7b1939c/v1/detail.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "ai_illustrative",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ai_illustrative"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Chinatown",
+      "dish_id": "dsh-5bd56e76aaf37a08ee227f34",
+      "dish_name": "Egg Fried Rice with Seasoned Prawns",
+      "venue_id": "ven-CE16B59L000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Prawn.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 85,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Tampines",
+      "dish_id": "dsh-5c63ff7f2f2d683355a99d9b",
+      "dish_name": "Spaghetti Carbonara",
+      "venue_id": "ven-NE08101A000",
+      "venue_name": "Swensen’s Tampines Mall",
+      "food_category": "Western",
+      "cuisine_tags": [
+        "Pasta, Lasagna & Baked Rice",
+        "Western Soups & Sides",
+        "Fried Chicken & Wings"
+      ],
+      "image_url": null,
+      "media_approved_for_display": false,
+      "media_rights_status": "unverified",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": null,
+      "content_type": null,
+      "classified_status": "missing_url"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Serangoon",
+      "dish_id": "dsh-5d639546a7ad25db41cee863",
+      "dish_name": "Egg Fried Rice with Braised Beef",
+      "venue_id": "ven-CE23850X000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Beef.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 87,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Hougang",
+      "dish_id": "dsh-5d792ec897faae7c36db859d",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-NE22485N000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Harbourfront",
+      "dish_id": "dsh-5e87f273b0eb4509662577f8",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SW25G15K000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Little India",
+      "dish_id": "dsh-5fb45e21b8da8906f0c6461b",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-W02258A000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Bukit Batok",
+      "dish_id": "dsh-6033911f5e929183b24e1a1a",
+      "dish_name": "Egg Fried Rice with Seasoned Prawns",
+      "venue_id": "ven-SW08570N000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Prawn.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 85,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Serangoon",
+      "dish_id": "dsh-62461a16d31da7d360c85749",
+      "dish_name": "Egg Fried Rice with Seasoned Prawns",
+      "venue_id": "ven-CE23850X000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Prawn.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 85,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Harbourfront",
+      "dish_id": "dsh-66464a9215b2e171d2380f40",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SW11B54B000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Chinatown",
+      "dish_id": "dsh-67087f2253cf80b04f4f8b69",
+      "dish_name": "Egg Fried Rice with Braised Beef",
+      "venue_id": "ven-x4e341e53207687ed",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Beef.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 87,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Chinatown",
+      "dish_id": "dsh-673ce7dc63a258600688a0ee",
+      "dish_name": "Egg Fried Rice with Braised Beef",
+      "venue_id": "ven-CE18U63A000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Beef.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 87,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Bukit Batok",
+      "dish_id": "dsh-690296090961fc7afc466376",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SW17179X000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Chinatown",
+      "dish_id": "dsh-6b8d85301009c1c144f346ff",
+      "dish_name": "Egg Fried Rice HE with Grilled Chicken",
+      "venue_id": "ven-x4e341e53207687ed",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice"
+      ],
+      "image_url": "https://pub-c1fce340eb504fc7a0d9a52d4b151a01.r2.dev/catalogue/curated/419f5c3c657fa6ffad629b90492bb1cb255848f30814d3d247b960f20f6c69a4.jpg",
+      "media_approved_for_display": true,
+      "media_rights_status": "operator_owned",
+      "hero_eligible": true,
+      "image_quality_score": 100,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/jpeg",
+      "classified_status": "ok_r2"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Kallang",
+      "dish_id": "dsh-6cee5b4e298e65c857e9f47c",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SE09686K000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Little India",
+      "dish_id": "dsh-6e789d493705158403f48d45",
+      "dish_name": "Egg Fried Rice with Seasoned Prawns",
+      "venue_id": "ven-CE14598E000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Prawn.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 85,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Changi",
+      "dish_id": "dsh-70553094c30a1659e2536aff",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SE11495J000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Yishun",
+      "dish_id": "dsh-710213f6b937bc792718a707",
+      "dish_name": "Spaghetti Carbonara",
+      "venue_id": "ven-NW16737A000",
+      "venue_name": "Swensen’s Northpoint City",
+      "food_category": "Western",
+      "cuisine_tags": [
+        "Pasta, Lasagna & Baked Rice",
+        "Ice Cream, Gelato & Froyo",
+        "Western Cuisine"
+      ],
+      "image_url": null,
+      "media_approved_for_display": false,
+      "media_rights_status": "unverified",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": null,
+      "content_type": null,
+      "classified_status": "missing_url"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Little India",
+      "dish_id": "dsh-737641f37b965b604fb6b7f8",
+      "dish_name": "Egg Fried Rice with Braised Beef",
+      "venue_id": "ven-CE09G05X000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Beef.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 87,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Punggol",
+      "dish_id": "dsh-73ce2aab6a7d51218505bbee",
+      "dish_name": "Egg Fried Rice (Plain)",
+      "venue_id": "ven-NE19107N000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Plain.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 82,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Bukit Batok",
+      "dish_id": "dsh-7782be768d21685decb1074e",
+      "dish_name": "Cheesy Cheese Pizza",
+      "venue_id": "ven-SW08755A000",
+      "venue_name": "Pezzo",
+      "food_category": "Western",
+      "cuisine_tags": [
+        "Pizza"
+      ],
+      "image_url": "https://media.usehungry.com/catalog/dish-assets/3d8f5bf8-6764-506d-951a-19cdc6f0a39c/v1/detail.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "ai_illustrative",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ai_illustrative"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Tampines",
+      "dish_id": "dsh-78831ec528f508d7f46708aa",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-NE24L60X000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Hougang",
+      "dish_id": "dish-e9c71490e9642d3efc50d6d6f472405f",
+      "dish_name": "Egg Fried Rice (Plain)",
+      "venue_id": "ven-xa5b1652f88871712",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Plain.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 82,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Punggol",
+      "dish_id": "dsh-7aba25982fd979d5fea4861f",
+      "dish_name": "Egg Fried Rice with Seasoned Prawns",
+      "venue_id": "ven-NE19107N000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Prawn.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 85,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Jurong West",
+      "dish_id": "dsh-7b0fb38b8b20d8285e1f49f8",
+      "dish_name": "Egg Fried Rice with Grilled Chicken",
+      "venue_id": "ven-SW14345E000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://media.usehungry.com/catalog/dish-assets/9b961161-e498-5c52-b1c8-be9cf7b1939c/v1/detail.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "ai_illustrative",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ai_illustrative"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Chinatown",
+      "dish_id": "dsh-7b3324058fb2c332362c4f1c",
+      "dish_name": "Egg Fried Rice HE with Seasoned Prawns",
+      "venue_id": "ven-CE19H71C000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Zi Char & Seafood",
+        "Fried Rice",
+        "Ramen"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Prawn.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 85,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Chinatown",
+      "dish_id": "dsh-7c6d2c40712630aae5a0fa82",
+      "dish_name": "Egg Fried Rice with Grilled Chicken",
+      "venue_id": "ven-CE18U63A000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://media.usehungry.com/catalog/dish-assets/9b961161-e498-5c52-b1c8-be9cf7b1939c/v1/detail.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "ai_illustrative",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ai_illustrative"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Serangoon",
+      "dish_id": "dsh-8041fa01f3664e96c8236768",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SE10343B000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Yishun",
+      "dish_id": "dsh-80dab4afc77c0cb013b18a6a",
+      "dish_name": "Spaghetti Carbonara",
+      "venue_id": "ven-NW15308V000",
+      "venue_name": "Swensen's",
+      "food_category": "Western",
+      "cuisine_tags": [
+        "Pasta, Lasagna & Baked Rice",
+        "Ice Cream, Gelato & Froyo",
+        "Western Cuisine"
+      ],
+      "image_url": null,
+      "media_approved_for_display": false,
+      "media_rights_status": "unverified",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": null,
+      "content_type": null,
+      "classified_status": "missing_url"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Bedok",
+      "dish_id": "dsh-82cb141edd2fe989c0239677",
+      "dish_name": "Egg Fried Rice with Grilled Chicken",
+      "venue_id": "ven-SE13204V000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://media.usehungry.com/catalog/dish-assets/9b961161-e498-5c52-b1c8-be9cf7b1939c/v1/detail.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "ai_illustrative",
+      "hero_eligible": null,
+      "image_quality_score": null,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ai_illustrative"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Clementi",
+      "dish_id": "dsh-1b6d9263650941d0adba1ea7",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-SW10A27A000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Pasir Ris",
+      "dish_id": "dsh-8564b3520e20df7a886b89b2",
+      "dish_name": "Egg Fried Rice with Seasoned Prawns",
+      "venue_id": "ven-NE15446N000",
+      "venue_name": "WOK HEY",
+      "food_category": "Rice",
+      "cuisine_tags": [
+        "Fried Rice",
+        "Ramen",
+        "Udon & Soba"
+      ],
+      "image_url": "https://www.wokhey.sg/wp-content/uploads/2026/05/300x300px_EFR-Prawn.webp",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 85,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/webp",
+      "classified_status": "ok_official"
+    },
+    {
+      "source_group": "named_dishes",
+      "hub": "Ang Mo Kio",
+      "dish_id": "dsh-33a2dba847358ede17d32184",
+      "dish_name": "Long Chicken™",
+      "venue_id": "ven-CE17I07J000",
+      "venue_name": "Burger King",
+      "food_category": "Mains",
+      "cuisine_tags": [
+        "Burgers",
+        "Nasi Padang & Malay Dishes",
+        "Korean BBQ, Tteokbokki & Korean"
+      ],
+      "image_url": "https://www.burgerking.com.sg/upload/image/Product/15/Long%20Chicken%20300x270%20(2).png",
+      "media_approved_for_display": true,
+      "media_rights_status": "brand_official",
+      "hero_eligible": false,
+      "image_quality_score": 68,
+      "approved_gallery_count": 0,
+      "http_status": 200,
+      "content_type": "image/png",
+      "classified_status": "ok_official"
+    }
+  ],
+  "hub_sample_summary": {
+    "total": 250,
+    "byStatus": {
+      "missing_url": 60,
+      "ok_official": 109,
+      "unapproved_external": 14,
+      "ai_illustrative": 18,
+      "ok_r2": 35,
+      "broken_4xx_5xx": 12,
+      "unapproved_r2": 2
+    },
+    "byHub": {
+      "pioneer": {
+        "total": 50,
+        "ok": 32,
+        "broken": 0,
+        "missing": 13,
+        "ai": 3
+      },
+      "jurong_point": {
+        "total": 50,
+        "ok": 31,
+        "broken": 2,
+        "missing": 14,
+        "ai": 3
+      },
+      "tampines": {
+        "total": 50,
+        "ok": 32,
+        "broken": 2,
+        "missing": 10,
+        "ai": 6
+      },
+      "orchard": {
+        "total": 50,
+        "ok": 23,
+        "broken": 5,
+        "missing": 11,
+        "ai": 3
+      },
+      "ang_mo_kio": {
+        "total": 50,
+        "ok": 26,
+        "broken": 3,
+        "missing": 12,
+        "ai": 3
+      }
+    },
+    "byCuisine": {
+      "Western": {
+        "total": 6,
+        "ok": 2,
+        "broken": 0,
+        "missing": 4,
+        "ai": 0
+      },
+      "Sets & Mains": {
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0
+      },
+      "Tim Sum": {
+        "total": 2,
+        "ok": 0,
+        "broken": 0,
+        "missing": 2,
+        "ai": 0
+      },
+      "Chicken": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Breakfast & Brunch": {
+        "total": 15,
+        "ok": 15,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Coffee & Kopi": {
+        "total": 6,
+        "ok": 3,
+        "broken": 0,
+        "missing": 1,
+        "ai": 0
+      },
+      "Prata": {
+        "total": 1,
+        "ok": 0,
+        "broken": 0,
+        "missing": 1,
+        "ai": 0
+      },
+      "Local Favourites": {
+        "total": 8,
+        "ok": 5,
+        "broken": 0,
+        "missing": 2,
+        "ai": 0
+      },
+      "Biryani": {
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0
+      },
+      "Bread, Toast & Sandwiches": {
+        "total": 6,
+        "ok": 6,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Fried Chicken & Wings": {
+        "total": 9,
+        "ok": 9,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Pasta, Lasagna & Baked Rice": {
+        "total": 12,
+        "ok": 6,
+        "broken": 0,
+        "missing": 4,
+        "ai": 0
+      },
+      "{\"bakery\"}": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Sandwiches, Wraps & Bagels": {
+        "total": 6,
+        "ok": 4,
+        "broken": 0,
+        "missing": 0,
+        "ai": 2
+      },
+      "Sets & Bundles": {
+        "total": 1,
+        "ok": 1,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Mains": {
+        "total": 8,
+        "ok": 4,
+        "broken": 0,
+        "missing": 4,
+        "ai": 0
+      },
+      "Pizza": {
+        "total": 9,
+        "ok": 0,
+        "broken": 0,
+        "missing": 5,
+        "ai": 4
+      },
+      "Noodles": {
+        "total": 6,
+        "ok": 4,
+        "broken": 0,
+        "missing": 1,
+        "ai": 1
+      },
+      "Soups & Hotpot": {
+        "total": 2,
+        "ok": 1,
+        "broken": 0,
+        "missing": 1,
+        "ai": 0
+      },
+      "Bread, Pastries & Bakery": {
+        "total": 1,
+        "ok": 1,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "{\"steak_house\"}": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Donburi & Japanese Rice Bowls": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Meat-Free Bento Sets": {
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0
+      },
+      "Nasi Lemak": {
+        "total": 6,
+        "ok": 6,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Zi Char & Seafood": {
+        "total": 10,
+        "ok": 5,
+        "broken": 1,
+        "missing": 2,
+        "ai": 2
+      },
+      "Value Sets": {
+        "total": 6,
+        "ok": 4,
+        "broken": 2,
+        "missing": 0,
+        "ai": 0
+      },
+      "Rice": {
+        "total": 9,
+        "ok": 3,
+        "broken": 0,
+        "missing": 2,
+        "ai": 0
+      },
+      "{\"korean\"}": {
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0
+      },
+      "WhyQ Menu": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Burgers": {
+        "total": 6,
+        "ok": 6,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Yong Tau Foo": {
+        "total": 1,
+        "ok": 1,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "FESTIVE": {
+        "total": 2,
+        "ok": 0,
+        "broken": 0,
+        "missing": 2,
+        "ai": 0
+      },
+      "[NEW] Limited-Time Only!": {
+        "total": 1,
+        "ok": 0,
+        "broken": 0,
+        "missing": 1,
+        "ai": 0
+      },
+      "Signature Nasi Lemak": {
+        "total": 2,
+        "ok": 0,
+        "broken": 0,
+        "missing": 2,
+        "ai": 0
+      },
+      "Snow Onion Chicken": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Ayam Geprek": {
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0
+      },
+      "Fried Chicken": {
+        "total": 1,
+        "ok": 0,
+        "broken": 1,
+        "missing": 0,
+        "ai": 0
+      },
+      "Fried Rice": {
+        "total": 12,
+        "ok": 5,
+        "broken": 6,
+        "missing": 0,
+        "ai": 1
+      },
+      "Sides": {
+        "total": 6,
+        "ok": 2,
+        "broken": 0,
+        "missing": 0,
+        "ai": 4
+      },
+      "Prawn Noodles": {
+        "total": 3,
+        "ok": 1,
+        "broken": 0,
+        "missing": 2,
+        "ai": 0
+      },
+      "Bundle Deals": {
+        "total": 3,
+        "ok": 2,
+        "broken": 1,
+        "missing": 0,
+        "ai": 0
+      },
+      "Hor Fun, Bee Hoon & Fried Noodles": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Tacos, Burritos & Mexican": {
+        "total": 9,
+        "ok": 8,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Signature Crispy Chicken": {
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 2,
+        "ai": 1
+      },
+      "{\"cafe\"}": {
+        "total": 3,
+        "ok": 2,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Japanese Bento, Tempura & Sides": {
+        "total": 3,
+        "ok": 0,
+        "broken": 1,
+        "missing": 0,
+        "ai": 2
+      },
+      "Promotion": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "特制套餐 Special Set Menu": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Hot Pot Soup Base": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Mala Xiang Guo & Sichuan": {
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0
+      },
+      "Acai, Poke & Grain Bowls": {
+        "total": 2,
+        "ok": 0,
+        "broken": 0,
+        "missing": 1,
+        "ai": 0
+      },
+      "Ramen": {
+        "total": 3,
+        "ok": 1,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Chicken Rice": {
+        "total": 3,
+        "ok": 3,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Juices, Smoothies & Shakes": {
+        "total": 1,
+        "ok": 0,
+        "broken": 0,
+        "missing": 0,
+        "ai": 0
+      },
+      "Hunan Signatures": {
+        "total": 3,
+        "ok": 1,
+        "broken": 0,
+        "missing": 1,
+        "ai": 0
+      },
+      "Snacks & Sides": {
+        "total": 3,
+        "ok": 2,
+        "broken": 0,
+        "missing": 0,
+        "ai": 1
+      },
+      "{\"asian\"": {
+        "total": 1,
+        "ok": 0,
+        "broken": 0,
+        "missing": 1,
+        "ai": 0
+      },
+      "Asian": {
+        "total": 2,
+        "ok": 1,
+        "broken": 0,
+        "missing": 1,
+        "ai": 0
+      }
+    },
+    "topProblemStalls": [
+      {
+        "stall": "Pepper Lunch",
+        "total": 6,
+        "ok": 0,
+        "broken": 6,
+        "missing": 0,
+        "ai": 0,
+        "issues": 6
+      },
+      {
+        "stall": "Wingstop",
+        "total": 6,
+        "ok": 2,
+        "broken": 0,
+        "missing": 0,
+        "ai": 4,
+        "issues": 4
+      },
+      {
+        "stall": "651 Ayam Penyet",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "KNS Restaurant",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Nagore Bhai Biryani",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Pizza Hut",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 1,
+        "ai": 2,
+        "issues": 3
+      },
+      {
+        "stall": "The Soup Spoon+ Jurong Point",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Greendot Jurong Point",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Putien",
+        "total": 3,
+        "ok": 0,
+        "broken": 1,
+        "missing": 0,
+        "ai": 2,
+        "issues": 3
+      },
+      {
+        "stall": "Jinjja Kitchen Jurong Point",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Long John Silver's",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Crave Our Tampines Hub",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Papa Ayam Our Tampines Hub",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Pezzo",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 1,
+        "ai": 2,
+        "issues": 3
+      },
+      {
+        "stall": "4Fingers Crispy Chicken",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 2,
+        "ai": 1,
+        "issues": 3
+      },
+      {
+        "stall": "NOW Pizza",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Sushi Express",
+        "total": 3,
+        "ok": 0,
+        "broken": 1,
+        "missing": 0,
+        "ai": 2,
+        "issues": 3
+      },
+      {
+        "stall": "探鱼烤鱼 - TANYU 313@somerset",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Swensen’s AMK Hub",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      },
+      {
+        "stall": "Major 99 - Karaoke And Entertainment Center",
+        "total": 3,
+        "ok": 0,
+        "broken": 0,
+        "missing": 3,
+        "ai": 0,
+        "issues": 3
+      }
+    ]
+  }
+}

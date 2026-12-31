@@ -24,10 +24,10 @@ type OpenStateVenue = Pick<
 >;
 
 /** The stall page's rule on Home too: a merchant's "Closed today" / "Reopens 3 Nov" comes first. */
-export function openStateOf(venue: OpenStateVenue) {
+export function openStateOf(venue: OpenStateVenue, now: Date = new Date()) {
   if (venue.availabilityUnverified) return { status: "unknown" as const, detail: undefined };
-  if (isClosureActive(venue.closedUntil)) {
-    return { status: "closed" as const, detail: getClosureLabel(venue.closedUntil) };
+  if (isClosureActive(venue.closedUntil, now)) {
+    return { status: "closed" as const, detail: getClosureLabel(venue.closedUntil, now) };
   }
   // The structured schedule (a merchant's, or the one read from the hours board) wins over the
   // listed text, as on the stall page.
@@ -35,8 +35,14 @@ export function openStateOf(venue: OpenStateVenue) {
   // default and the hours decide, as on the stall page (R5-STALL-13).
   const isOpen = venue.isOpen || !venue.closureNotice?.trim();
   return hasWeeklyHours(venue.openingSchedule)
-    ? getScheduleOpenState(venue.openingSchedule, isOpen)
-    : getVenueOpenState(venue.operatingHours, isOpen);
+    ? getScheduleOpenState(venue.openingSchedule, isOpen, now)
+    : getVenueOpenState(venue.operatingHours, isOpen, now);
+}
+
+/** Whether a stall is open now (or unverified during partial/fallback load so lists never blank). */
+export function isVenueOpenNow(venue: OpenStateVenue, now: Date = new Date()): boolean {
+  if (venue.availabilityUnverified) return true;
+  return openStateOf(venue, now).status === "open";
 }
 
 /** Whether a stall is open now from its hours, or undefined when they cannot be read. */

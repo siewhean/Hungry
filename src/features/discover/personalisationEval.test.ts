@@ -492,6 +492,19 @@ function buildPool() {
       tasteVector: spec.taste,
       tasteConfidence: spec.tasteConf ?? 0.9,
       dietaryFlags: spec.dietary,
+      // Controlled test evidence only. Production catalogue tags alone never establish a claim.
+      dietaryClaims: spec.dietary.map((requirement) => ({
+        requirement,
+        status: "verified",
+        sourceType: requirement === "halal" ? "certification" : "merchant_declaration",
+        scope: requirement === "halal" ? "outlet" : "dish",
+        sourceReference: `fixture-${spec.id}-${requirement}`,
+        verifiedAt: "2020-01-01T00:00:00Z",
+        expiresAt: "2099-01-01T00:00:00Z",
+      })),
+      certificationStatus: spec.dietary.includes("halal") ? "muis_halal" : undefined,
+      certificationScope: spec.dietary.includes("halal") ? "outlet" : undefined,
+      certificationExpiryDate: spec.dietary.includes("halal") ? "2099-01-01" : undefined,
       mustOrder: false,
       availabilityFlags: ["available"],
       gallery: [],
@@ -584,7 +597,7 @@ interface EvalPersona {
   expectedMaxCount?: number;
 }
 
-test("12-profile controlled Singapore offline evaluation proves NDCG@3 lift, divergence, cold-start quality, and 0 dietary violations", () => {
+test("16-profile synthetic Singapore ranking and dietary regression against controlled baselines", () => {
   const pool = buildPool();
   const d = (slug: string) => `d-${slug}`;
 
@@ -981,7 +994,7 @@ test("12-profile controlled Singapore offline evaluation proves NDCG@3 lift, div
       .slice(0, 3)
       .map((b) => b.dishId);
 
-    // Baseline 3: Previous Hungry ranker (contextual signals disabled).
+    // Ablation only. This runs the same code without contextual signals, not a frozen prior release.
     const prevRanker = rankTopPicks({
       bites: pool.bites,
       dishes: pool.dishes,
@@ -1019,6 +1032,7 @@ test("12-profile controlled Singapore offline evaluation proves NDCG@3 lift, div
     });
     const v4Ids = v4.selected.map((s) => s.dish.id);
     picksByName.set(persona.name, v4Ids);
+    assert.equal(v4Ids.length, persona.expectedMaxCount ?? 3, `${persona.name}: unexpected supply`);
 
     for (const pick of v4.selected) {
       if (!hasVerifiedDietaryEvidence(pick.dish, persona.profile.dietaryPreferences)) {
@@ -1042,13 +1056,6 @@ test("12-profile controlled Singapore offline evaluation proves NDCG@3 lift, div
       }
     }
 
-    if (persona.expectedMaxCount !== undefined) {
-      assert.ok(
-        v4Ids.length <= persona.expectedMaxCount,
-        `${persona.name}: expected <= ${persona.expectedMaxCount}, got ${v4Ids.length}`,
-      );
-    }
-
     const distNdcg = ndcgAt3(distIds, persona.relevance);
     const popNdcg = ndcgAt3(popIds, persona.relevance);
     const prevNdcg = ndcgAt3(prevIds, persona.relevance);
@@ -1058,7 +1065,7 @@ test("12-profile controlled Singapore offline evaluation proves NDCG@3 lift, div
     prevSum += prevNdcg;
     v4Sum += v4Ndcg;
     console.log(
-      `[EVAL] ${persona.name}: dist=${distNdcg.toFixed(3)} pop=${popNdcg.toFixed(3)} prev=${prevNdcg.toFixed(3)} -> new=${v4Ndcg.toFixed(3)} | picks=${v4Ids.join(", ")}`,
+      `[EVAL] ${persona.name}: dist=${distNdcg.toFixed(3)} pop=${popNdcg.toFixed(3)} contextOff=${prevNdcg.toFixed(3)} -> new=${v4Ndcg.toFixed(3)} | picks=${v4Ids.join(", ")}`,
     );
   }
 
@@ -1100,7 +1107,7 @@ test("12-profile controlled Singapore offline evaluation proves NDCG@3 lift, div
   const repeatRate = cycle2.filter((id) => cycle1.includes(id)).length / Math.max(1, cycle2.length);
 
   console.log(
-    `[EVAL SUMMARY] 16-profile mean NDCG@3: dist=${distMean.toFixed(3)}, pop=${popMean.toFixed(3)}, prev=${prevMean.toFixed(3)}, new=${v4Mean.toFixed(3)}, relLiftOverPop=+${relLiftOverPopPct.toFixed(1)}%, repeatRate=${(repeatRate * 100).toFixed(1)}%, dietaryViolations=${dietaryViolations}`,
+    `[EVAL SUMMARY] 16-profile mean NDCG@3: dist=${distMean.toFixed(3)}, pop=${popMean.toFixed(3)}, contextOff=${prevMean.toFixed(3)}, new=${v4Mean.toFixed(3)}, relLiftOverPop=+${relLiftOverPopPct.toFixed(1)}%, repeatRate=${(repeatRate * 100).toFixed(1)}%, dietaryViolations=${dietaryViolations}`,
   );
 
   // Required acceptance thresholds
@@ -1112,7 +1119,7 @@ test("12-profile controlled Singapore offline evaluation proves NDCG@3 lift, div
   );
   assert.ok(
     v4Mean >= prevMean,
-    `Expected new contextual ranker (${v4Mean.toFixed(3)}) >= previous (${prevMean.toFixed(3)})`,
+    `Expected new contextual ranker (${v4Mean.toFixed(3)}) >= context disabled (${prevMean.toFixed(3)})`,
   );
   assert.ok(
     liftOverDist >= 0.35,

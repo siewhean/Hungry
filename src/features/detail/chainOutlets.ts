@@ -6,6 +6,10 @@ export interface ChainOutletCard {
   floor?: string;
   distanceMeters?: number;
   isOpen?: boolean;
+  logoUrl?: string;
+  imageUrl?: string;
+  rating?: number;
+  reviewCount?: number;
 }
 
 const GENERIC_SINGLE_WORD_BRANDS = new Set([

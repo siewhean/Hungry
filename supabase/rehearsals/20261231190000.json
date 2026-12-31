@@ -1,0 +1,24 @@
+{
+  "version": "20261231190000",
+  "name": "20261231190000_featured_eligibility_precomputed",
+  "result": "pass",
+  "rehearsed_at": "2026-12-31T15:42:09Z",
+  "staging_ref": "hungry-staging-db:postgres (isolated BEGIN..ROLLBACK roundtrip)",
+  "note": "Rehearsed inside BEGIN..ROLLBACK on hungry-staging-db:postgres immediately after 20261231171500 on top of the Dec 24-27 baseline chain. PRE/POST_DOWN prosrc SHA-256 matched identically (53b1ef6ed606dc93c74be3ed8a1190af064a136077c7f07f111d460fa94a0332) with LEFTOVER_COLS=0 and LEFTOVER_IDX=0 after down; UP and REAPPLY prosrc SHA-256 matched identically (0bf83c0a4d9ee65920ad28075b9db0fa914a46e32dea631ddcf20f83de15f105). Both UP and reapply smoke checks passed. Staging populated CACHE_TOTAL=6013 (CACHE_ELIG=0) and DIET_TOTAL=11931 (DIET_ELIG=0) because the staging snapshot lacks prod's newer scored hero_eligible/media_rights metadata; confirm non-zero CACHE_ELIG on prod immediately after any approved apply. Row counts identical before and after (41,248 venues, 313,115 dishes, 456,962 dish_dietary_flags). Rolled back cleanly.",
+  "prod_schema_matched": true,
+  "git_sha": "1708e7c54",
+  "up_sha256": "9dea40a45202bd523a10ce274b8a9c21a4e2ddea4b266023327583e6bde4a499",
+  "down_sha256": "e320d0f67b575f2f8ea11606d62ac682e7ed752e9a537c9f241c3d87405cc3a1",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/featured_eligibility_precomputed.sql"
+  ]
+}

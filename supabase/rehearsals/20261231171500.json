@@ -1,0 +1,24 @@
+{
+  "version": "20261231171500",
+  "name": "20261231171500_featured_candidate_continuation",
+  "result": "pass",
+  "rehearsed_at": "2026-12-31T15:42:09Z",
+  "staging_ref": "hungry-staging-db:postgres (isolated BEGIN..ROLLBACK roundtrip)",
+  "note": "Rehearsed inside BEGIN..ROLLBACK on hungry-staging-db:postgres after applying the uncommitted-to-staging Dec 24-27 baseline chain (20261224140000, 20261224160000, 20261226010000, 20261226030000, 20261226040000 lines 1-359, 20261226070000, 20261227010000, 20261227020000, 20261227040000). PRE/POST_DOWN prosrc SHA-256 matched identically (9055f63a8b27732dfc6fa782c1fb49867978bed0523289d4d0cf251ac698c28a); UP prosrc SHA-256=53b1ef6ed606dc93c74be3ed8a1190af064a136077c7f07f111d460fa94a0332. Both UP and reapply smoke checks passed. Row counts identical before and after (41,248 venues, 313,115 dishes, 456,962 dish_dietary_flags). Rolled back cleanly.",
+  "prod_schema_matched": true,
+  "git_sha": "1708e7c54",
+  "up_sha256": "664e42a0220f1e02d06c735d88d240e9d82507a11fe86ed3810155fd505bc69d",
+  "down_sha256": "377a4145cd8894798b2e4b25df59d186f520676565de736b344f28b45039ea4d",
+  "steps": {
+    "backup": true,
+    "up": true,
+    "down": true,
+    "schema_roundtrip": true,
+    "data_roundtrip": true,
+    "reapply": true
+  },
+  "rows_lost": [],
+  "smokes": [
+    "supabase/smoke/featured_candidate_continuation.sql"
+  ]
+}

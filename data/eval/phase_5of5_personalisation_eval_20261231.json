@@ -1,0 +1,1975 @@
+{
+  "captured_at": "2026-12-31T10:46:55.994Z",
+  "scenario_date_sgt": "2026-12-31",
+  "frozen_phase0_git_sha": "32c51d04e31c096ef90a8c7c6d4bc44d13fbb9c9",
+  "archetype_count": 9,
+  "hub_count": 5,
+  "rubric": "graded_multi_factor_0_to_5_non_saturating",
+  "track_a_cold_profile": {
+    "overall": {
+      "empty_archetypes": [
+        "halal_beef_free"
+      ],
+      "unscored_archetypes": [
+        "halal_beef_free"
+      ],
+      "archetypes_scored": 8,
+      "all_archetypes_scored": false,
+      "total_hubs_scored": 36,
+      "distance_only_ndcg3": null,
+      "popularity_only_ndcg3": null,
+      "frozen_phase0_ndcg3": null,
+      "current_phase_bc_ndcg3": null,
+      "lift_over_distance": null,
+      "lift_over_popularity": null,
+      "delta_vs_frozen_phase0": null,
+      "archetypes_saturated_at_1": 1,
+      "total_hubs_evaluated": 45,
+      "total_hubs_ge1": 36,
+      "dietary_violations_frozen": 0,
+      "dietary_violations_current": 0
+    },
+    "by_archetype": [
+      {
+        "archetype": "spicy_hawker",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.6918,
+        "popularity_only_ndcg3": 0.6877,
+        "frozen_phase0_ndcg3": 0.8244,
+        "current_phase_bc_ndcg3": 0.8233,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "mild_comfort",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.6751,
+        "popularity_only_ndcg3": 0.6969,
+        "frozen_phase0_ndcg3": 0.7656,
+        "current_phase_bc_ndcg3": 0.8277,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "budget_student",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 21,
+              "meal": 3
+            },
+            "eligible": 12,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 26,
+              "meal": 5
+            },
+            "eligible": 5,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 29,
+              "meal": 4
+            },
+            "eligible": 3,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 27,
+              "meal": 6
+            },
+            "eligible": 3,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 25,
+              "meal": 5
+            },
+            "eligible": 6,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.9567,
+        "popularity_only_ndcg3": 0.963,
+        "frozen_phase0_ndcg3": 0.9128,
+        "current_phase_bc_ndcg3": 0.924,
+        "current_diversity_at_3": 0.9334,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "halal_beef_free",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 0,
+        "hubs_with_eligible": 0,
+        "hubs_scored": 0,
+        "empty_hubs": [
+          "pioneer",
+          "jurong_point",
+          "tampines",
+          "orchard",
+          "ang_mo_kio"
+        ],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": null,
+        "popularity_only_ndcg3": null,
+        "frozen_phase0_ndcg3": null,
+        "current_phase_bc_ndcg3": null,
+        "current_diversity_at_3": null,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "vegetarian",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 1,
+        "hubs_with_eligible": 1,
+        "hubs_scored": 1,
+        "empty_hubs": [
+          "jurong_point",
+          "tampines",
+          "orchard",
+          "ang_mo_kio"
+        ],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 35
+            },
+            "eligible": 1,
+            "selected": 1
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 1,
+        "popularity_only_ndcg3": 1,
+        "frozen_phase0_ndcg3": 1,
+        "current_phase_bc_ndcg3": 1,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "cold_start",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.9023,
+        "popularity_only_ndcg3": 0.8593,
+        "frozen_phase0_ndcg3": 0.9135,
+        "current_phase_bc_ndcg3": 0.872,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "adventurous",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.8749,
+        "popularity_only_ndcg3": 0.8907,
+        "frozen_phase0_ndcg3": 0.8439,
+        "current_phase_bc_ndcg3": 0.8146,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "favourites_repeater",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.9219,
+        "popularity_only_ndcg3": 0.932,
+        "frozen_phase0_ndcg3": 0.8982,
+        "current_phase_bc_ndcg3": 0.8683,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "meal_snooze_switcher",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.805,
+        "popularity_only_ndcg3": 0.8297,
+        "frozen_phase0_ndcg3": 0.7574,
+        "current_phase_bc_ndcg3": 0.7093,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      }
+    ]
+  },
+  "track_b_seeded_history": {
+    "overall": {
+      "empty_archetypes": [
+        "halal_beef_free"
+      ],
+      "unscored_archetypes": [
+        "halal_beef_free"
+      ],
+      "archetypes_scored": 8,
+      "all_archetypes_scored": false,
+      "total_hubs_scored": 36,
+      "distance_only_ndcg3": null,
+      "popularity_only_ndcg3": null,
+      "frozen_phase0_ndcg3": null,
+      "current_phase_bc_ndcg3": null,
+      "lift_over_distance": null,
+      "lift_over_popularity": null,
+      "delta_vs_frozen_phase0": null,
+      "archetypes_saturated_at_1": 1,
+      "total_hubs_evaluated": 45,
+      "total_hubs_ge1": 36,
+      "dietary_violations_frozen": 0,
+      "dietary_violations_current": 0,
+      "passive_skip_records_frozen": 93,
+      "passive_skip_records_current": 0,
+      "disliked_resurfaced_frozen": 0,
+      "disliked_resurfaced_current": 0,
+      "snoozed_resurfaced_frozen": 0,
+      "snoozed_resurfaced_current": 0
+    },
+    "by_archetype": [
+      {
+        "archetype": "spicy_hawker",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.3484,
+        "popularity_only_ndcg3": 0.43,
+        "frozen_phase0_ndcg3": 0.6511,
+        "current_phase_bc_ndcg3": 0.6699,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "mild_comfort",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.3819,
+        "popularity_only_ndcg3": 0.4292,
+        "frozen_phase0_ndcg3": 0.7666,
+        "current_phase_bc_ndcg3": 0.772,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "budget_student",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 21,
+              "meal": 3
+            },
+            "eligible": 12,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 26,
+              "meal": 5
+            },
+            "eligible": 5,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 29,
+              "meal": 4
+            },
+            "eligible": 3,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 27,
+              "meal": 6
+            },
+            "eligible": 3,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "budget": 25,
+              "meal": 5
+            },
+            "eligible": 6,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.6938,
+        "popularity_only_ndcg3": 0.6707,
+        "frozen_phase0_ndcg3": 0.8627,
+        "current_phase_bc_ndcg3": 0.8954,
+        "current_diversity_at_3": 0.9334,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "halal_beef_free",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 0,
+        "hubs_with_eligible": 0,
+        "hubs_scored": 0,
+        "empty_hubs": [
+          "pioneer",
+          "jurong_point",
+          "tampines",
+          "orchard",
+          "ang_mo_kio"
+        ],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": null,
+        "popularity_only_ndcg3": null,
+        "frozen_phase0_ndcg3": null,
+        "current_phase_bc_ndcg3": null,
+        "current_diversity_at_3": null,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "vegetarian",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 1,
+        "hubs_with_eligible": 1,
+        "hubs_scored": 1,
+        "empty_hubs": [
+          "jurong_point",
+          "tampines",
+          "orchard",
+          "ang_mo_kio"
+        ],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 35
+            },
+            "eligible": 1,
+            "selected": 1
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 1,
+        "popularity_only_ndcg3": 1,
+        "frozen_phase0_ndcg3": 1,
+        "current_phase_bc_ndcg3": 1,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "cold_start",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.3865,
+        "popularity_only_ndcg3": 0.4304,
+        "frozen_phase0_ndcg3": 0.7919,
+        "current_phase_bc_ndcg3": 0.8213,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "adventurous",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.4056,
+        "popularity_only_ndcg3": 0.4729,
+        "frozen_phase0_ndcg3": 0.754,
+        "current_phase_bc_ndcg3": 0.6753,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "favourites_repeater",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.3918,
+        "popularity_only_ndcg3": 0.457,
+        "frozen_phase0_ndcg3": 0.7838,
+        "current_phase_bc_ndcg3": 0.8188,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "meal_snooze_switcher",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.4166,
+        "popularity_only_ndcg3": 0.4857,
+        "frozen_phase0_ndcg3": 0.7295,
+        "current_phase_bc_ndcg3": 0.7647,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      }
+    ]
+  },
+  "track_c_end_to_end": {
+    "overall": {
+      "empty_archetypes": [
+        "halal_beef_free"
+      ],
+      "unscored_archetypes": [
+        "halal_beef_free"
+      ],
+      "archetypes_scored": 8,
+      "all_archetypes_scored": false,
+      "total_hubs_scored": 39,
+      "distance_only_ndcg3": null,
+      "popularity_only_ndcg3": null,
+      "frozen_phase0_ndcg3": null,
+      "current_phase_bc_ndcg3": null,
+      "lift_over_distance": null,
+      "lift_over_popularity": null,
+      "delta_vs_frozen_phase0": null,
+      "archetypes_saturated_at_1": 0,
+      "total_hubs_evaluated": 45,
+      "total_hubs_ge1": 39,
+      "dietary_violations_frozen": 0,
+      "dietary_violations_current": 0
+    },
+    "by_archetype": [
+      {
+        "archetype": "spicy_hawker",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.6918,
+        "popularity_only_ndcg3": 0.6877,
+        "frozen_phase0_ndcg3": 0.8244,
+        "current_phase_bc_ndcg3": 0.8233,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "mild_comfort",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.6751,
+        "popularity_only_ndcg3": 0.6969,
+        "frozen_phase0_ndcg3": 0.7656,
+        "current_phase_bc_ndcg3": 0.8277,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "budget_student",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 15
+            },
+            "eligible": 21,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 23
+            },
+            "eligible": 13,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 18
+            },
+            "eligible": 18,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 26
+            },
+            "eligible": 10,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 15
+            },
+            "eligible": 21,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.9417,
+        "popularity_only_ndcg3": 0.948,
+        "frozen_phase0_ndcg3": 0.8669,
+        "current_phase_bc_ndcg3": 0.8427,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "halal_beef_free",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 0,
+        "hubs_with_eligible": 0,
+        "hubs_scored": 0,
+        "empty_hubs": [
+          "pioneer",
+          "jurong_point",
+          "tampines",
+          "orchard",
+          "ang_mo_kio"
+        ],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "dietary": 36
+            },
+            "eligible": 0,
+            "selected": 0
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": null,
+        "popularity_only_ndcg3": null,
+        "frozen_phase0_ndcg3": null,
+        "current_phase_bc_ndcg3": null,
+        "current_diversity_at_3": null,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "vegetarian",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 4,
+        "hubs_with_eligible": 4,
+        "hubs_scored": 4,
+        "empty_hubs": [
+          "ang_mo_kio"
+        ],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 14,
+            "candidates": 14,
+            "rejected": {
+              "dietary": 8,
+              "meal": 1
+            },
+            "eligible": 5,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 13,
+            "candidates": 13,
+            "rejected": {
+              "dietary": 7,
+              "meal": 1
+            },
+            "eligible": 5,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 24,
+            "candidates": 24,
+            "rejected": {
+              "meal": 6,
+              "dietary": 12
+            },
+            "eligible": 6,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 8,
+              "dietary": 20
+            },
+            "eligible": 8,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 7,
+            "candidates": 7,
+            "rejected": {
+              "dietary": 7
+            },
+            "eligible": 0,
+            "selected": 0
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.989,
+        "popularity_only_ndcg3": 0.989,
+        "frozen_phase0_ndcg3": 0.9228,
+        "current_phase_bc_ndcg3": 0.9621,
+        "current_diversity_at_3": 0.7503,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "cold_start",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.9023,
+        "popularity_only_ndcg3": 0.8593,
+        "frozen_phase0_ndcg3": 0.9135,
+        "current_phase_bc_ndcg3": 0.872,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "adventurous",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.8749,
+        "popularity_only_ndcg3": 0.8907,
+        "frozen_phase0_ndcg3": 0.8439,
+        "current_phase_bc_ndcg3": 0.8146,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "favourites_repeater",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.9219,
+        "popularity_only_ndcg3": 0.932,
+        "frozen_phase0_ndcg3": 0.8982,
+        "current_phase_bc_ndcg3": 0.8683,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      },
+      {
+        "archetype": "meal_snooze_switcher",
+        "e2e_hubs_evaluated": 5,
+        "e2e_ge1_hubs": 5,
+        "hubs_with_eligible": 5,
+        "hubs_scored": 5,
+        "empty_hubs": [],
+        "coverage": [
+          {
+            "hub": "pioneer",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 11
+            },
+            "eligible": 25,
+            "selected": 3
+          },
+          {
+            "hub": "jurong_point",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 13
+            },
+            "eligible": 23,
+            "selected": 3
+          },
+          {
+            "hub": "tampines",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 17
+            },
+            "eligible": 19,
+            "selected": 3
+          },
+          {
+            "hub": "orchard",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 20
+            },
+            "eligible": 16,
+            "selected": 3
+          },
+          {
+            "hub": "ang_mo_kio",
+            "received": 36,
+            "candidates": 36,
+            "rejected": {
+              "meal": 12
+            },
+            "eligible": 24,
+            "selected": 3
+          }
+        ],
+        "unscorable_hubs": [],
+        "distance_only_ndcg3": 0.805,
+        "popularity_only_ndcg3": 0.8297,
+        "frozen_phase0_ndcg3": 0.7574,
+        "current_phase_bc_ndcg3": 0.7093,
+        "current_diversity_at_3": 1,
+        "dietary_violations_frozen": 0,
+        "dietary_violations_current": 0
+      }
+    ]
+  }
+}

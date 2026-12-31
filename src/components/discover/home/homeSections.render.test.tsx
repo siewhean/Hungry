@@ -85,7 +85,7 @@ test("DiscoverSearchPlaceholder is a read-only field so the whole bar opens Sear
   const input = view.container.querySelector("input");
   assert.ok(input, "renders a text field");
   assert.equal(input.readOnly || input.disabled, true);
-  assert.ok((input.getAttribute("placeholder") ?? "").length > 0);
+  assert.equal(input.getAttribute("placeholder"), "Search dishes or stalls");
 });
 
 test("DiscoverImages falls back to a labelled placeholder when a dish has no photo", async () => {

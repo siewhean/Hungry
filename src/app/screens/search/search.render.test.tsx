@@ -49,14 +49,34 @@ const { Image } = require("expo-image") as {
 
 type Service = ReturnType<typeof getCatalogRawService>;
 let restore: (() => void) | undefined;
+let restoreVenuesRead: (() => void) | undefined;
 
 beforeEach(async () => {
   await enterScenario("user");
   clearTrackedAnalyticsEvents();
+  const discovery = getHungryService().discovery;
+  const originalGetVenuesByIds = discovery.getVenuesByIds;
+  restoreVenuesRead = () => {
+    discovery.getVenuesByIds = originalGetVenuesByIds;
+  };
+  discovery.getVenuesByIds = (async (ids: string[]) =>
+    ids.map((id) => ({
+      id,
+      buildingId: "maxwell",
+      name: `Stall ${id}`,
+      unitNumber: "",
+      floor: "",
+      isOpen: true,
+      topDishId: "",
+      operatingHours: "Daily 24 hours",
+      deliveryLinks: [],
+    }))) as unknown as typeof originalGetVenuesByIds;
 });
 
 afterEach(async () => {
   await cleanup();
+  restoreVenuesRead?.();
+  restoreVenuesRead = undefined;
   restore?.();
   restore = undefined;
   setExperimentFlagSource(undefined);
@@ -470,7 +490,7 @@ test("no filters on: Filters has no badge and the summary echoes the query (SR4-
   const filters = view.findByLabel("Filters and sort");
   assert.ok(filters);
   assert.equal(view.findByTestId("search-filters-badge"), null);
-  assert.match(view.text(), /1 dish for “laksa”/);
+  assert.match(view.text(), /1 dish open now for “laksa”/);
 });
 
 test("one note shows at a time and dismissing it brings up the next; location is a chip (SR5-5)", async () => {
@@ -488,7 +508,7 @@ test("one note shows at a time and dismissing it brings up the next; location is
   assert.ok(view.findByTestId("search-location-chip"));
   assert.match(view.text(), /Use my location/);
   // Nothing on the page claims a distance or a radius from the diner while location is off.
-  assert.match(view.text(), /1 dish near central Singapore/);
+  assert.match(view.text(), /1 dish open now near central Singapore/);
   assert.doesNotMatch(view.text(), /\d (km|m)\b|within 3 km/);
   await view.press(view.findByLabel("Dismiss notes"));
   assert.equal(view.findByTestId("search-offline-copy"), null);
@@ -1051,7 +1071,7 @@ test("Search home: one Near me entry, a Halal chip without a check mark, 44 pt r
   assert.equal(remove?.style.height, "44px");
 });
 
-test("Search rails extend beyond page gutters and every recent row remains actionable", async () => {
+test("Search rails extend beyond page gutters and both recent rows remain actionable", async () => {
   useSearchStore.setState({ recentSearches: ["laksa", "satay", "prata", "chicken rice"] });
   stubCatalog({
     suggest: async () => [{ kind: "food_type", label: "Laksa" }],
@@ -1895,7 +1915,7 @@ test("SR5-6: the other tab's button switches to it", async () => {
   await wait(500);
   await view.press(view.findByText("1 stall matches “zzz”"));
   await wait(400);
-  assert.match(view.text(), /1 stall for “zzz”/, "the Stalls tab is showing");
+  assert.match(view.text(), /1 stall open now for “zzz”/, "the Stalls tab is showing");
   assert.ok(view.findByLabel(/^Laksa House v1/));
 });
 
@@ -1930,7 +1950,7 @@ test("SR5-3: cards press down 0.97 over 120 ms (PressableScale) and list rows hi
   assert.match(pressable, /PRESS_DURATION_MS = 120/);
 });
 
-test("Open now hides stalls whose hours say closed, once the hours are read (1.3)", async () => {
+test("Open now is on by default and hides stalls whose hours say closed, once the hours are read (1.3)", async () => {
   stubCatalog({
     listDishes: async () => page([dishCard("1"), dishCard("2")]),
     listPlaces: async () => [],
@@ -1960,19 +1980,21 @@ test("Open now hides stalls whose hours say closed, once the hours are read (1.3
   try {
     const view = await renderResults({ browseMode: "dishes" });
     await wait(400);
-    assert.ok(view.findByLabel(/^Dish 2,/), "both dishes show before the filter");
-    assert.equal(asked.length, 0, "hours are not read until Open now is on");
-    await view.press(view.findByLabel("Filters and sort"));
-    await view.press(view.findByText("Open now"));
-    await wait(400);
-    assert.ok(view.findByLabel("Filters and sort, 1 on"));
+    assert.deepEqual(asked, [["venue-1", "venue-2"]], "one batched read on mount by default");
     assert.ok(view.findByLabel("Remove Open now filter"));
-    assert.deepEqual(asked, [["venue-1", "venue-2"]], "one batched read for the shown stalls");
     assert.ok(view.findByLabel(/^Dish 1,/), "the open stall's dish stays");
-    assert.equal(view.findByLabel(/^Dish 2,/), null, "the closed stall's dish is hidden");
+    assert.equal(
+      view.findByLabel(/^Dish 2,/),
+      null,
+      "the closed stall's dish is hidden by default",
+    );
     await view.press(view.findByLabel("Remove Open now filter"));
     await wait(200);
     assert.ok(view.findByLabel(/^Dish 2,/), "turning it off brings the dish back");
+    await view.press(view.findByLabel("Filters and sort"));
+    await view.press(view.findByText("Open now"));
+    await wait(400);
+    assert.equal(view.findByLabel(/^Dish 2,/), null, "turning Open now back on hides it again");
   } finally {
     discovery.getVenuesByIds = originalRead;
   }
@@ -2000,23 +2022,21 @@ test("Open now checks a few pages for an open stall, then stops and asks", async
       operatingHours: openIds.has(id) ? "Daily 24 hours" : "Daily closed",
     }))) as unknown as typeof originalRead;
   try {
-    const view = await renderResults({ browseMode: "dishes", initialQuery: "laksa" });
-    await wait(400);
-    assert.match(view.text(), /60 dishes for “laksa”/);
-    // Any end-reached reads before the filter are not what this test counts.
-    const before = cursors.length;
     let release!: () => void;
     holdNext = new Promise((resolve) => {
       release = resolve;
     });
-    await view.press(view.findByText("Open now"));
-    await wait(50);
+    const view = await renderScreen(SearchResultsScreen as never, {
+      name: "SearchResults",
+      params: { browseMode: "dishes", initialQuery: "laksa" },
+    });
+    await wait(100);
     assert.match(view.text(), /Checking which stalls are open/);
     assert.doesNotMatch(view.text(), /No matches found/);
     assert.doesNotMatch(view.text(), /60 dishes/, "the full count is not the open count");
     release();
     await wait(600);
-    assert.equal(cursors.length - before, 3, "three extra pages, then it stops");
+    assert.equal(cursors.length, 4, "first page plus three extra lookahead pages");
     assert.match(view.text(), /Nothing open so far/);
     assert.doesNotMatch(view.text(), /No matches found/);
 
@@ -2057,6 +2077,26 @@ test("the other tab is offered only when it has results for the same filters and
   assert.deepEqual(counts.at(-1)?.dietaryFlags, ["halal"], "the typed halal is asked for too");
   assert.ok(counts.at(-1)?.foodKeywords?.length, "and the food filter");
   assert.doesNotMatch(view.text(), /stall matches/, "no way into another empty tab");
+});
+
+test("Search home: a chip picked for earlier text does not filter a recent search once the field is cleared", async () => {
+  useSearchStore.setState({ recentSearches: ["laksa"] });
+  stubCatalog({ suggest: async () => [], listDishes: async () => page<CatalogRawDishCard>([]) });
+  const view = await renderScreen(DishSearchScreen as never, {
+    name: "DishSearch",
+    params: undefined,
+  });
+  const input = view.findByLabel("Search dishes, stalls, or hawker centres");
+  await view.type(input, "mee");
+  await view.press(view.findByText("Noodles"));
+  await view.press(view.findByLabel("Search for mee"));
+  const sent = () => (view.navigation.calls.at(-1)?.args[1] ?? {}) as Record<string, unknown>;
+  assert.equal(sent().foodTypeTag, "noodles", "the chip beside the text is sent");
+
+  await view.press(view.findByLabel("Clear search"));
+  await view.press(view.findByText("laksa"));
+  assert.equal(sent().initialQuery, "laksa");
+  assert.equal(sent().foodTypeTag, undefined, "a chip that is no longer on screen is not");
 });
 
 test("a search from Search home adds one session signal, one from elsewhere still adds its own", async () => {
@@ -2232,4 +2272,129 @@ test("photos on screen are asked for first; only the next five rows load ahead",
   await wait(0);
   list.__showRows(2, 4);
   assert.deepEqual(ahead.slice(5), [8, 9].map(photo), "each photo is asked for once");
+});
+
+test("stall search results render as compact list rows without the full-width photo banner", async () => {
+  const banner = "https://cdn.example.sg/stall-banner.jpg";
+  const dishPhoto = "https://cdn.example.sg/rep-dish.jpg";
+  stubCatalog({
+    listVenues: async () =>
+      page([
+        stallCard("v-photo", {
+          name: "Banner Stall",
+          imageUrl: banner,
+          representativeDish: {
+            id: "d-rep",
+            name: "Signature Chicken Rice",
+            imageUrl: dishPhoto,
+            verificationStatus: "raw",
+          },
+          mainPrice: 6,
+        }),
+      ]),
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "stalls", initialQuery: "banner" });
+  await wait(400);
+  await view.settle();
+  assert.equal(view.container.querySelector(`[data-uri="${banner}"]`), null);
+  assert.equal(view.container.querySelector(`[data-uri="${dishPhoto}"]`), null);
+  assert.match(view.text(), /Banner Stall/);
+  assert.match(view.text(), /Mains around S\$6\.00/);
+});
+
+test("dish results show dish rating pills and label unqueried personalized results Top results", async () => {
+  stubCatalog({
+    listDishes: async () =>
+      page([
+        dishCard("r1", {
+          name: "Chicken Rice",
+          venueId: "v-rated",
+          rating: 4.6,
+          reviewCount: 42,
+        }),
+        dishCard("r2", {
+          name: "Plain Noodle",
+          venueId: "v-unrated",
+          rating: 0,
+          reviewCount: 0,
+        }),
+      ]),
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes", initialSort: "relevance" });
+  await wait(400);
+  await view.settle();
+  assert.match(view.text(), /4\.6 \(42\)/);
+  assert.match(view.text(), /Top results/);
+  await view.press(view.findByLabel(/^Sort by,/));
+  await wait(50);
+  const radios = Array.from(view.container.querySelectorAll('[role="radio"]'));
+  assert.equal(radios.length, 4);
+  assert.match(radios[0]?.textContent ?? "", /Top results/);
+});
+
+test("SearchResults hides the Reviews tab when hideReviewsTab is true", async () => {
+  stubCatalog({
+    listDishes: async () => page([dishCard("1", { name: "Laksa" })]),
+    listPlaces: async () => [],
+  });
+  const view = await renderScreen(SearchResultsScreen as never, {
+    name: "SearchResults",
+    params: {
+      browseMode: "dishes",
+      initialSort: "relevance",
+      hideReviewsTab: true,
+    },
+  });
+  await wait(300);
+  await view.settle();
+  const tabs = Array.from(view.container.querySelectorAll('[role="tab"]')).map(
+    (tab) => tab.textContent,
+  );
+  assert.deepEqual(tabs, ["Dishes", "Stalls"]);
+});
+
+test("SearchResults disables native back-swipe on Stalls and Reviews tabs so swiping cycles Dishes <-> Stalls <-> Reviews", async () => {
+  stubCatalog({
+    listDishes: async () => page([dishCard("1", { name: "Laksa" })]),
+    listVenues: async () =>
+      page([
+        {
+          id: "v1",
+          buildingId: "maxwell",
+          name: "Stall 1",
+          buildingName: "Maxwell Food Centre",
+          menuCount: 3,
+          verificationStatus: "raw",
+          menuRightsStatus: "merchant_owned",
+          mediaRightsStatus: "merchant_owned",
+        },
+      ]),
+    listPlaces: async () => [],
+  });
+  const view = await renderResults({ browseMode: "dishes" });
+  const gestureCalls: boolean[] = [];
+  const originalSetOptions = view.navigation.setOptions;
+  view.navigation.setOptions = ((options: { gestureEnabled?: boolean }) => {
+    if (typeof options.gestureEnabled === "boolean") gestureCalls.push(options.gestureEnabled);
+    return originalSetOptions?.(options);
+  }) as typeof view.navigation.setOptions;
+
+  const findTab = (label: string) =>
+    Array.from(view.container.querySelectorAll<HTMLElement>('[role="tab"]')).find(
+      (tab) => tab.textContent === label,
+    ) ?? null;
+
+  await view.press(findTab("Stalls"));
+  await wait(100);
+  assert.equal(gestureCalls.at(-1), false, "Stalls tab disables stack back-swipe");
+
+  await view.press(findTab("Reviews"));
+  await wait(100);
+  assert.equal(gestureCalls.at(-1), false, "Reviews tab disables stack back-swipe");
+
+  await view.press(findTab("Dishes"));
+  await wait(100);
+  assert.equal(gestureCalls.at(-1), true, "Dishes tab restores stack back-swipe");
 });

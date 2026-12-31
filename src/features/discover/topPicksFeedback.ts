@@ -15,6 +15,61 @@ import type { DishDetail, VenueSummary } from "@/types/domain";
 
 export const TOP_PICK_DWELL_MS = 2000;
 
+export type TopPickRowLayout = { y: number; height: number };
+
+/** One tracker per focused slate. Timer expiry requests another native measurement,
+ * so an unmounted or clipped row cannot qualify from a stale layout alone. */
+export function createTopPickDwellTracker(
+  remeasure: () => void,
+  onImpression: (position: number) => void,
+  onFirstVisible?: (at: number) => void,
+) {
+  let visibleOnce = false;
+  const starts = new Map<number, number>();
+  const impressed = new Set<number>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  function interrupt() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    starts.clear();
+  }
+
+  function inspect(rows: readonly (TopPickRowLayout | undefined)[], top: number, bottom: number) {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    const now = Date.now();
+    let next = Infinity;
+    rows.forEach((row, position) => {
+      if (impressed.has(position)) return;
+      if (
+        !row ||
+        !(row.height > 0) ||
+        !(Math.min(bottom, row.y + row.height) - Math.max(top, row.y) >= row.height / 2)
+      ) {
+        starts.delete(position);
+        return;
+      }
+      if (!visibleOnce) {
+        visibleOnce = true;
+        onFirstVisible?.(now);
+      }
+      const started = starts.get(position) ?? now;
+      starts.set(position, started);
+      const remaining = TOP_PICK_DWELL_MS - (now - started);
+      if (remaining > 0) {
+        next = Math.min(next, remaining);
+      } else {
+        impressed.add(position);
+        onImpression(position);
+      }
+    });
+    if (Number.isFinite(next)) timer = setTimeout(remeasure, next);
+  }
+
+  return { inspect, interrupt };
+}
+
 const skippedRefreshIdsByDish = new Map<string, Set<string>>();
 const openedDishIdsInSession = new Set<string>();
 const impressedSlateDishKeys = new Set<string>();
@@ -106,11 +161,17 @@ export function recordTopPickCardOpen(
  * repeated-skip signal ONLY for dishes the user actually viewed and refreshed past 3 times.
  * Never creates a permanent dislike or food-family penalty.
  */
-export function recordTopPicksRefresh(slateId: string, viewedDishIds: readonly string[]): void {
+export function recordTopPicksRefresh(
+  slateId: string,
+  viewedDishIds: readonly string[],
+  shownDishIds: readonly string[] = viewedDishIds,
+): void {
   if (viewedDishIds.length === 0) return;
   const varietyStore = useHomeVarietyStore.getState();
   varietyStore.recordShown(viewedDishIds);
-  viewedDishIds.forEach((dishId, position) => {
+  viewedDishIds.forEach((dishId) => {
+    const position = shownDishIds.indexOf(dishId);
+    if (position < 0 || openedDishIdsInSession.has(dishId)) return;
     recordNegativeRecommendationSignal({
       dishId,
       reason: "not_today",
@@ -118,7 +179,6 @@ export function recordTopPicksRefresh(slateId: string, viewedDishIds: readonly s
       position,
       slateId,
     });
-    if (openedDishIdsInSession.has(dishId)) return;
     let seen = skippedRefreshIdsByDish.get(dishId);
     if (!seen) {
       seen = new Set<string>();
@@ -235,6 +295,7 @@ export function recordDishExplicitRejectSignal(
     reason,
     avoidTokens,
     slot,
+    now,
   });
   recordNegativeRecommendationSignal({
     dishId: dish.id,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 
 import { DISCOVER_FEED_LIMIT } from "@/features/discover/bites";
 import type { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
@@ -37,6 +38,12 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 
 const STAGING_DISCOVER_ERROR_KEY = "@hungry/staging-last-discover-error";
+const AUTO_RETRY_DELAYS_MS = [2_000, 5_000, 10_000] as const;
+const RESUME_RETRY_SETTLE_MS = 400;
+
+function isTransientFailure(failure: CatalogReadFailure | undefined): boolean {
+  return failure === "network" || failure === "timeout" || failure === "server";
+}
 
 type FeedState = {
   key: string;
@@ -110,6 +117,15 @@ export function useLiveDiscoverFeed(
   const scope = catalogRequestScope();
   const key = discoverFirstPageKey(scope, args);
   const snapshotKey = discoverSnapshotKey(args);
+  const manualAreaKey = args.areaName ?? (args.needsAreaChoice ? "__default__" : "__gps__");
+  const lastGoodFeedRef = useRef<
+    | { scope: string; manualAreaKey: string; feed: DiscoveryLocationFeed; savedAt: number }
+    | undefined
+  >(undefined);
+  if (lastGoodFeedRef.current && lastGoodFeedRef.current.scope !== scope) {
+    lastGoodFeedRef.current = undefined;
+  }
+  const autoRetryCountRef = useRef(0);
   const [refresh, setRefresh] = useState({ key, attempt: 0 });
   const attempt = refresh.key === key ? refresh.attempt : 0;
   const [state, setState] = useState<FeedState | undefined>(() => {
@@ -153,7 +169,30 @@ export function useLiveDiscoverFeed(
       current.attempt === attempt
     );
   }, [attempt, isOffline, key, scope]);
-  const latest = state?.key === key ? state : undefined;
+  const retainedGpsFeed =
+    state?.key !== key &&
+    !isOffline &&
+    manualAreaKey === "__gps__" &&
+    lastGoodFeedRef.current?.scope === scope &&
+    lastGoodFeedRef.current.manualAreaKey === "__gps__"
+      ? lastGoodFeedRef.current.feed
+      : undefined;
+  const latest: FeedState | undefined =
+    state?.key === key
+      ? state
+      : retainedGpsFeed
+        ? {
+            key,
+            attempt,
+            phase: "partial",
+            feed: retainedGpsFeed,
+            preview: retainedGpsFeed,
+          }
+        : undefined;
+  const latestRef = useRef<FeedState | undefined>(latest);
+  useLayoutEffect(() => {
+    latestRef.current = latest;
+  }, [latest]);
   const firstPage = latest?.attempt === attempt ? latest.firstPage : undefined;
   const hasFullReplacement = latest?.phase === "complete";
   const hasSettledForPlace =
@@ -161,7 +200,9 @@ export function useLiveDiscoverFeed(
     latest?.fullRead !== undefined &&
     latest.fullRead.placeId === currentPlaceId;
   const isLoadingWiderFeed = firstPage !== undefined && !hasSettledForPlace;
-  const staleExpiresAt = latest?.feed?.isFallback ? latest.expiresAt : undefined;
+  // Offline rights expiry only applies while the device is offline; while online, retain the
+  // last good feed across transient errors/resumes until fresh data arrives.
+  const staleExpiresAt = isOffline && latest?.feed?.isFallback ? latest.expiresAt : undefined;
 
   useEffect(() => {
     if (staleExpiresAt === undefined) return;
@@ -201,8 +242,55 @@ export function useLiveDiscoverFeed(
 
   const reload = useCallback(async () => {
     if (!enabled) return;
+    autoRetryCountRef.current = 0;
     setRefresh((prior) => ({ key, attempt: prior.key === key ? prior.attempt + 1 : 1 }));
   }, [enabled, key]);
+
+  // Bounded silent auto-retry when online with a retained feed after a transient failure.
+  useEffect(() => {
+    if (
+      !enabled ||
+      isOffline ||
+      latest?.phase !== "failed" ||
+      !latest.feed?.venues.length ||
+      !isTransientFailure(latest.failure)
+    ) {
+      return;
+    }
+    const retryIndex = autoRetryCountRef.current;
+    if (retryIndex >= AUTO_RETRY_DELAYS_MS.length) return;
+    const timer = setTimeout(() => {
+      autoRetryCountRef.current = retryIndex + 1;
+      setRefresh((prior) => ({ key, attempt: prior.key === key ? prior.attempt + 1 : 1 }));
+    }, AUTO_RETRY_DELAYS_MS[retryIndex]);
+    return () => clearTimeout(timer);
+  }, [enabled, isOffline, key, latest?.failure, latest?.feed, latest?.phase]);
+
+  // When returning from the background while online, silently refresh a failed or fallback feed
+  // after a short settle delay so iOS sockets finish waking up.
+  useEffect(() => {
+    if (!enabled || isOffline || typeof AppState?.addEventListener !== "function") return;
+    let previousAppState = AppState.currentState;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const subscription = AppState.addEventListener("change", (nextAppState) => {
+      const resumed =
+        (previousAppState === "background" || previousAppState === "inactive") &&
+        nextAppState === "active";
+      previousAppState = nextAppState;
+      if (!resumed) return;
+      const current = latestRef.current;
+      if (current?.phase !== "failed" && !current?.feed?.isFallback) return;
+      if (settleTimer) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        autoRetryCountRef.current = 0;
+        setRefresh((prior) => ({ key, attempt: prior.key === key ? prior.attempt + 1 : 1 }));
+      }, RESUME_RETRY_SETTLE_MS);
+    });
+    return () => {
+      subscription?.remove?.();
+      if (settleTimer) clearTimeout(settleTimer);
+    };
+  }, [enabled, isOffline, key]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -250,8 +338,15 @@ export function useLiveDiscoverFeed(
       .then(requireLiveFeed)
       .then((feed) => {
         if (!isCurrent()) return;
+        autoRetryCountRef.current = 0;
         saveDiscoverSnapshot(snapshotKey, feed, generation);
         if (feed.venues.length > 0) {
+          lastGoodFeedRef.current = {
+            scope,
+            manualAreaKey,
+            feed,
+            savedAt: Date.now(),
+          };
           prefetchFeedDishImages(feed);
           if (getAppEnvironment() === "staging") {
             try {
@@ -262,6 +357,8 @@ export function useLiveDiscoverFeed(
               // Diagnostic cleanup must never affect feed loading.
             }
           }
+        } else {
+          lastGoodFeedRef.current = undefined;
         }
         setState({
           key,
@@ -277,7 +374,10 @@ export function useLiveDiscoverFeed(
       .catch((error: unknown) => {
         if (!isCurrent()) return;
         const failure = catalogReadOutcome(error);
-        if (failure === "auth") clearCachedDiscoverFeed();
+        if (failure === "auth") {
+          lastGoodFeedRef.current = undefined;
+          clearCachedDiscoverFeed();
+        }
         if (failure !== "cancelled") {
           reportError(error, { surface: "discover_home_feed" });
           if (getAppEnvironment() === "staging") {
@@ -311,20 +411,33 @@ export function useLiveDiscoverFeed(
         }
         setState((prior) => {
           const previousFeed = getGeographicFallback(prior);
+          const matchingLastGood =
+            !isOffline &&
+            isTransientFailure(failure) &&
+            lastGoodFeedRef.current?.scope === scope &&
+            lastGoodFeedRef.current.manualAreaKey === manualAreaKey
+              ? lastGoodFeedRef.current.feed
+              : undefined;
+          const canKeepWithoutExpiry = !isOffline && isTransientFailure(failure);
           const keep =
             failure !== "auth" &&
-            previousFeed?.venues.length &&
-            (prior?.expiresAt ?? 0) > Date.now();
+            Boolean(previousFeed?.venues.length) &&
+            (canKeepWithoutExpiry || (prior?.expiresAt ?? 0) > Date.now());
           // Every live answer is also saved, so a failed refresh falls back to that copy, marked
           // as saved, instead of replacing results on screen with the error page.
           const saved = failure !== "auth" ? savedFeed(snapshotKey) : undefined;
+          const retainedFeed = keep
+            ? previousFeed
+            : matchingLastGood?.venues.length
+              ? matchingLastGood
+              : undefined;
           return {
             key,
             attempt,
             phase: "failed",
             ...saved,
-            ...(keep ? { feed: { ...previousFeed, isFallback: true } } : undefined),
-            ...(keep && !saved ? { expiresAt: prior?.expiresAt } : undefined),
+            ...(retainedFeed ? { feed: { ...retainedFeed, isFallback: true } } : undefined),
+            ...(retainedFeed && !saved ? { expiresAt: prior?.expiresAt } : undefined),
             failure,
           };
         });
@@ -332,10 +445,12 @@ export function useLiveDiscoverFeed(
     return () => {
       active = false;
     };
-  }, [args, attempt, enabled, isCurrentPreview, isOffline, key, scope, snapshotKey]);
+  }, [args, attempt, enabled, isCurrentPreview, isOffline, key, manualAreaKey, scope, snapshotKey]);
 
   useEffect(() => {
     if (!enabled || isOffline || !firstPage || hasFullReplacement) return;
+    // Skip redundant enrichment when loadRemaining is immediately eligible and will replace this page.
+    if (!isPlaceResolving && !hasSettledForPlace) return;
     const first = firstPage;
     const discovery = getHungryService().discovery;
     if (!first.needsEnrichment || !discovery.enrichDiscoveryFeed) return;
@@ -411,6 +526,14 @@ export function useLiveDiscoverFeed(
           discardDiscoverFirstPage(key);
         }
         const merged = mergeDiscoverFeeds(first, feed, currentPlaceId);
+        if (merged.venues.length > 0) {
+          lastGoodFeedRef.current = {
+            scope,
+            manualAreaKey,
+            feed: merged,
+            savedAt: Date.now(),
+          };
+        }
         saveDiscoverSnapshot(snapshotKey, merged, generation);
         setState({
           key,
@@ -427,6 +550,7 @@ export function useLiveDiscoverFeed(
         const failure = catalogReadOutcome(error);
         if (failure !== "cancelled") reportError(error, { surface: "discover_home_feed" });
         if (failure === "auth") {
+          lastGoodFeedRef.current = undefined;
           clearCachedDiscoverFeed();
           setState({ key, attempt, phase: "failed", failure });
           return;
@@ -461,6 +585,8 @@ export function useLiveDiscoverFeed(
     isOffline,
     isPlaceResolving,
     key,
+    manualAreaKey,
+    scope,
     snapshotKey,
   ]);
 

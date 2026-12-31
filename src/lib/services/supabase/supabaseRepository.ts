@@ -1,3 +1,5 @@
+import { mapEvidenceProjectionFields } from "./homeEvidence";
+
 import {
   publishCatalogInvalidation,
   registerCatalogCacheInvalidator,
@@ -37,24 +39,11 @@ import type {
 import type {
   BlogPost,
   BuildingSummary,
-  CertificationStatus,
-  CookingMethod,
-  DietaryClaimScope,
-  DietaryClaimSourceType,
-  DietaryClaimStatus,
-  DietaryEvidenceLevel,
-  DishCourseType,
   DishDetail,
-  DishDietaryClaim,
-  DishPreparationState,
-  DishProductType,
-  DishServingType,
   DietaryFlag,
   FoodCredAction,
-  MealClassificationReviewStatus,
   MissionType,
   OpeningSchedule,
-  PortionType,
   SearchFilters,
   StallInteraction,
   StallPost,
@@ -116,6 +105,18 @@ function toNumber(value: unknown, fallback = 0): number {
     if (Number.isFinite(parsed)) return parsed;
   }
   return fallback;
+}
+
+function toOptionalRating(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 && parsed <= 5 ? parsed : undefined;
+}
+
+function toOptionalPositiveInt(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : undefined;
 }
 
 function toBool(value: unknown, fallback = false): boolean {
@@ -504,9 +505,11 @@ function mapRpcVenue(row: Row): VenueSummary {
     ...(toStringArray(row.dietary_tags).length
       ? { dietaryTags: toStringArray(row.dietary_tags) }
       : {}),
-    ...(toNumber(row.google_rating) !== null ? { googleRating: toNumber(row.google_rating)! } : {}),
-    ...(toNumber(row.google_review_count) !== null
-      ? { googleReviewCount: toNumber(row.google_review_count)! }
+    ...(toOptionalRating(row.google_rating) !== undefined
+      ? { googleRating: toOptionalRating(row.google_rating) }
+      : {}),
+    ...(toOptionalPositiveInt(row.google_review_count) !== undefined
+      ? { googleReviewCount: toOptionalPositiveInt(row.google_review_count) }
       : {}),
     latitude: toOptionalCoordinate(row.latitude ?? building.latitude),
     longitude: toOptionalCoordinate(row.longitude ?? building.longitude),
@@ -1553,131 +1556,37 @@ export async function enrichDiscoveryFeedViaRpc(
   };
 }
 
-const PRODUCT_TYPES = new Set<DishProductType>([
-  "prepared_food",
-  "beverage",
-  "grocery",
-  "merchandise",
-  "ingredient",
-  "add_on",
-  "unknown",
-]);
-const COURSE_TYPES = new Set<DishCourseType>(["main", "side", "snack", "dessert", "condiment"]);
-const SERVING_TYPES = new Set<DishServingType>(["individual", "sharing", "family", "catering"]);
-const PREP_STATES = new Set<DishPreparationState>([
-  "ready_to_eat",
-  "frozen",
-  "raw",
-  "requires_preparation",
-]);
-const REVIEW_STATUSES = new Set<MealClassificationReviewStatus>([
-  "verified",
-  "pending_review",
-  "rejected",
-]);
-const EVIDENCE_LEVELS = new Set<DietaryEvidenceLevel>([
-  "certified",
-  "verified",
-  "declared",
-  "inferred",
-  "unknown",
-]);
-const CERT_STATUSES = new Set<CertificationStatus>([
-  "muis_halal",
-  "self_declared_halal",
-  "muslim_owned",
-  "vegan_certified",
-  "vegetarian_declared",
-  "unverified",
-  "none",
-]);
-const CLAIM_STATUSES = new Set<DietaryClaimStatus>([
-  "verified",
-  "contradicted",
-  "expired",
-  "unknown",
-]);
-const CLAIM_SOURCES = new Set<DietaryClaimSourceType>([
-  "merchant_declaration",
-  "certification",
-  "ingredient_source",
-  "manual_review",
-  "catalog_tag",
-]);
-const CLAIM_SCOPES = new Set<DietaryClaimScope>(["dish", "outlet", "brand", "unknown"]);
-const COOKING_METHODS = new Set<CookingMethod>([
-  "fried",
-  "grilled",
-  "steamed",
-  "soup",
-  "stir_fry",
-  "braised",
-  "baked",
-  "raw",
-  "roasted",
-  "mixed",
-]);
-const PORTION_TYPES = new Set<PortionType>(["light", "regular", "sharing"]);
+const HOME_CLAIMS =
+  "dietary_claims:dish_dietary_claims(dish_id,venue_id,requirement,status,source_type,source_reference,scope,verified_at,expires_at,reviewed_by)";
 
-function mapEvidenceProjectionFields(row: Row): Partial<DishDetail> {
-  const out: Partial<DishDetail> = {};
-  const pt = toString(row.product_type) as DishProductType;
-  if (PRODUCT_TYPES.has(pt)) out.productType = pt;
-  const ct = toString(row.course_type) as DishCourseType;
-  if (COURSE_TYPES.has(ct)) out.courseType = ct;
-  const st = toString(row.serving_type) as DishServingType;
-  if (SERVING_TYPES.has(st)) out.servingType = st;
-  const ps = toString(row.preparation_state) as DishPreparationState;
-  if (PREP_STATES.has(ps)) out.preparationState = ps;
-  const cv = toString(row.classification_version);
-  if (cv) out.classificationVersion = cv;
-  const rs = toString(row.review_status) as MealClassificationReviewStatus;
-  if (REVIEW_STATUSES.has(rs)) out.classificationReviewStatus = rs;
-  if (Array.isArray(row.ingredients)) out.ingredients = toStringArray(row.ingredients);
-  if (Array.isArray(row.allergens)) out.allergens = toStringArray(row.allergens);
-  if (Array.isArray(row.possible_cross_contact)) {
-    out.possibleCrossContact = toStringArray(row.possible_cross_contact);
-  }
-  const cm = toString(row.cooking_method) as CookingMethod;
-  if (COOKING_METHODS.has(cm)) out.cookingMethod = cm;
-  const po = toString(row.portion_type) as PortionType;
-  if (PORTION_TYPES.has(po)) out.portionType = po;
-  const el = toString(row.dietary_evidence_level) as DietaryEvidenceLevel;
-  if (EVIDENCE_LEVELS.has(el)) out.dietaryEvidenceLevel = el;
-  const es = toString(row.dietary_evidence_source);
-  if (es) out.dietaryEvidenceSource = es;
-  const va = toString(row.dietary_verified_at);
-  if (va) out.dietaryVerifiedAt = va;
-  const cs = toString(row.certification_status) as CertificationStatus;
-  if (CERT_STATUSES.has(cs)) out.certificationStatus = cs;
-  const csc = toString(row.certification_scope) as DietaryClaimScope;
-  if (CLAIM_SCOPES.has(csc)) out.certificationScope = csc;
-  const ce = toString(row.certification_expiry_date);
-  if (ce) out.certificationExpiryDate = ce;
-  if (Array.isArray(row.dietary_claims)) {
-    const claims: DishDietaryClaim[] = [];
-    for (const raw of row.dietary_claims) {
-      if (!raw || typeof raw !== "object") continue;
-      const obj = raw as Record<string, unknown>;
-      const req = toString(obj.requirement) as DietaryFlag;
-      const status = toString(obj.status) as DietaryClaimStatus;
-      const sourceType = toString(obj.source_type) as DietaryClaimSourceType;
-      if (!req || !CLAIM_STATUSES.has(status) || !CLAIM_SOURCES.has(sourceType)) continue;
-      const scopeRaw = toString(obj.scope) as DietaryClaimScope;
-      claims.push({
-        requirement: req,
-        status,
-        sourceType,
-        sourceReference: toString(obj.source_reference) || undefined,
-        scope: CLAIM_SCOPES.has(scopeRaw) ? scopeRaw : undefined,
-        verifiedAt: toString(obj.verified_at) || undefined,
-        expiresAt: toString(obj.expires_at) || undefined,
-        reviewedBy: toString(obj.reviewed_by) || undefined,
-      });
+// Neither Home RPC binds claims to both the current outlet and the dish.
+// Re-read in bounded batches and reject stale outlet joins before eligibility.
+async function readHomeEvidence(
+  rows: readonly Row[],
+  mode: "description" | "dietary",
+  scope: ReturnType<typeof catalogRequestScope>,
+) {
+  const client = getSupabaseClient();
+  if (!client) return undefined;
+  const evidenceByDish = new Map<string, Row>();
+  const ids = Array.from(new Set(rows.map((row) => toString(row.dish_id).trim()).filter(Boolean)));
+  for (let start = 0; start < ids.length; start += 60) {
+    const result = await client
+      .from("dishes")
+      .select(
+        mode === "description"
+          ? "id,venue_id,description"
+          : `id,venue_id,description,ingredients,allergens,possible_cross_contact,certification_status,certification_scope,certification_expiry_date,${HOME_CLAIMS}`,
+      )
+      .in("id", ids.slice(start, start + 60));
+    requireCurrentCatalogScope(scope);
+    if (result.error || !Array.isArray(result.data)) return undefined;
+    for (const evidence of result.data as unknown as Row[]) {
+      evidenceByDish.set(toString(evidence.id), evidence);
     }
-    if (claims.length > 0) out.dietaryClaims = claims;
   }
-  return out;
+
+  return evidenceByDish;
 }
 
 export async function listTopPicksNearbyViaRpc(
@@ -1686,7 +1595,7 @@ export async function listTopPicksNearbyViaRpc(
   const scope = catalogRequestScope();
   return shareInFlight(
     getSupabaseClient(),
-    `top_picks_v1:${scope}:${JSON.stringify(request)}`,
+    `top_picks_v1:${scope}:${discoverSnapshotGeneration()}:${JSON.stringify(request)}`,
     async () => {
       const rows = await strictCatalogRows(
         "home",
@@ -1723,7 +1632,16 @@ export async function listTopPicksNearbyViaRpc(
       const venueById = new Map<string, VenueSummary>();
       const results: SearchResult[] = [];
       const checkedIds: string[] = [];
-
+      // Older RPCs omit descriptions and may omit claim previews. Read the
+      // authoritative rows once per batch, including for unrestricted meals.
+      const restricted = Boolean(request.dietaryFlags?.length);
+      const evidenceByDish = await readHomeEvidence(
+        restricted ? rows : rows.filter((row) => !("description" in row)),
+        restricted ? "dietary" : "description",
+        scope,
+      );
+      if (!evidenceByDish)
+        throw new CatalogReadError("Cannot confirm nearby dish evidence.", "server");
       for (const row of rows) {
         const venueId = toString(row.venue_id);
         const dishId = toString(row.dish_id);
@@ -1808,7 +1726,13 @@ export async function listTopPicksNearbyViaRpc(
           row.meal_classification_confidence == null || row.meal_classification_confidence === ""
             ? undefined
             : toNumber(row.meal_classification_confidence);
-        const evidenceFields = mapEvidenceProjectionFields(row);
+        const joined = evidenceByDish.get(dishId);
+        const evidence = joined?.venue_id === venueId ? joined : undefined;
+        const evidenceFields = mapEvidenceProjectionFields({
+          ...row,
+          dietary_claims: [],
+          ...evidence,
+        });
 
         const dish: DishDetail = {
           id: dishId,
@@ -1845,6 +1769,7 @@ export async function listTopPicksNearbyViaRpc(
           availabilityFlags: toStringArray(row.availability_flags),
           reviews: [],
           ...evidenceFields,
+          description: toString(evidence?.description ?? row.description) || undefined,
         };
 
         checkedIds.push(dishId);
@@ -1883,7 +1808,7 @@ export async function listFeaturedStallsNearbyViaRpc(
   const excludeSet = excludeIds.length > 0 ? new Set(excludeIds) : null;
   return shareInFlight(
     client,
-    `featured_stalls_v1:${scope}:${JSON.stringify(request)}`,
+    `featured_stalls_v1:${scope}:${discoverSnapshotGeneration()}:${JSON.stringify(request)}`,
     async () => {
       let rows: Row[] | undefined;
       let compatibilityFallbackCapped = false;
@@ -1934,6 +1859,14 @@ export async function listFeaturedStallsNearbyViaRpc(
       }
       if (!rows) return undefined;
 
+      const evidenceByDish = request.dietaryFlags?.length
+        ? await readHomeEvidence(
+            rows.filter((row) => !excludeSet?.has(toString(row.venue_id))),
+            "dietary",
+            scope,
+          )
+        : new Map<string, Row>();
+      if (!evidenceByDish) return undefined;
       const rawVenueIds = new Set<string>();
       for (const row of rows) {
         const vid = toString(row.venue_id).trim();
@@ -1949,6 +1882,8 @@ export async function listFeaturedStallsNearbyViaRpc(
         const venueName = repairCatalogueText(toString(row.venue_name));
         if (!venueId || !dishId || !venueName) continue;
         if (excludeSet?.has(venueId)) continue;
+        const evidence = evidenceByDish.get(dishId);
+        if (request.dietaryFlags?.length && evidence?.venue_id !== venueId) continue;
 
         const lat =
           row.venue_latitude == null || row.venue_latitude === ""
@@ -2044,7 +1979,8 @@ export async function listFeaturedStallsNearbyViaRpc(
           imageQualityScore: qualityScore,
           heroEligible: typeof row.hero_eligible === "boolean" ? row.hero_eligible : undefined,
           imagePerceptualHash: toString(row.perceptual_hash) || undefined,
-          ...mapEvidenceProjectionFields(row),
+          description: toString(evidence?.description ?? row.description) || undefined,
+          ...mapEvidenceProjectionFields(evidence ?? row),
         };
         (dishesByVenueId[venueId] ??= []).push(dish);
       }
@@ -2054,6 +1990,7 @@ export async function listFeaturedStallsNearbyViaRpc(
         dishesByVenueId,
         compatibilityFallbackCapped,
         rawVenueCount: rawVenueIds.size,
+        rawVenueIds: [...rawVenueIds],
       };
     },
   );
@@ -2113,26 +2050,34 @@ export async function getDishDisplayFactsViaRpc(dishId: string) {
 export async function getStallRefinementsViaRpc(venueId: string) {
   const [row] = await strictCatalogRows("stall", "get_stall_refinements", { p_venue_id: venueId });
   if (!row) return undefined;
-  const mapCards = (cards: unknown) =>
-    toRowArray(cards)
+  const rawNeighbors = toRowArray(row.neighbors);
+  const rawStartHere = toRowArray(row.start_here);
+  const rawCards = [...rawNeighbors, ...rawStartHere];
+  const includesCardMetadata =
+    rawCards.length === 0 ||
+    rawCards.some((card) => "logo_url" in card || "rating" in card || "google_rating" in card);
+  const mapCards = (cards: Row[]) =>
+    cards
       .map((card) => {
-        const rating =
-          card.rating == null || card.rating === "" ? undefined : toNumber(card.rating);
+        const rating = toOptionalRating(card.rating ?? card.google_rating);
+        const reviewCount = toOptionalPositiveInt(card.review_count ?? card.google_review_count);
         return {
           id: toString(card.id),
           name: toString(card.name),
           unitNumber: toString(card.unit_number),
-          imageUrl: toString(card.image_url) || undefined,
-          logoUrl: toString(card.logo_url) || undefined,
-          rating: rating && rating > 0 ? rating : undefined,
+          logoUrl: toString(card.logo_url).trim() || undefined,
+          imageUrl: toString(card.image_url).trim() || undefined,
+          ...(rating !== undefined ? { rating } : {}),
+          ...(reviewCount !== undefined ? { reviewCount } : {}),
         };
       })
       .filter(({ id, name }) => Boolean(id && name));
   return {
-    neighbors: mapCards(row.neighbors),
-    startHere: mapCards(row.start_here),
+    neighbors: mapCards(rawNeighbors),
+    startHere: mapCards(rawStartHere),
     soldOutUntil: toString(row.sold_out_until) || undefined,
     cleaningUntil: toString(row.cleaning_until) || undefined,
+    includesCardMetadata,
   };
 }
 
@@ -3254,16 +3199,16 @@ export async function refreshSupabaseRepositoryVenueDishes(venueId: string): Pro
 }
 
 /**
- * What Featured stalls shows, ranks and checks with. The description is here because it can name
- * an ingredient that rules a dish out for a diner's dietary needs. Price basis is not: the table
- * has no such column.
+ * What Featured stalls shows, ranks and checks display rights with. Up to 600 dishes come back, so
+ * descriptions and the rest stay out. Price basis is not here: the table has no such column.
  */
 const FEATURED_DISH_COLUMNS =
-  "id,venue_id,building_id,name,description,food_type,course,cuisine_tags,taste_tags,image_url," +
-  "blurhash,rating_avg,review_count,price,price_range,price_checked_at,must_order," +
-  "availability_flags,archived_at,image_quality_score,hero_eligible,perceptual_hash," +
+  "id,venue_id,building_id,name,food_type,course,cuisine_tags,taste_tags,image_url,blurhash," +
+  "rating_avg,review_count,price,price_range,price_checked_at,must_order,archived_at," +
   "menu_approved_for_display,menu_rights_status,menu_source_url," +
-  "media_approved_for_display,media_rights_status,media_source_url";
+  "media_approved_for_display,media_rights_status,media_source_url," +
+  "image_quality_score,hero_eligible,perceptual_hash,ingredients,allergens,possible_cross_contact," +
+  "certification_status,certification_scope,certification_expiry_date";
 
 export async function listDishesForVenuesViaBatch(
   venueIds: readonly string[],
@@ -3282,7 +3227,7 @@ export async function listDishesForVenuesViaBatch(
     const dishesResult = await client
       .from("dishes")
       .select(
-        `${FEATURED_DISH_COLUMNS},dish_images(dish_id,url,sort_order,media_approved_for_display,media_rights_status,media_source_url,image_quality_score,hero_eligible,perceptual_hash),dish_dietary_flags(dietary_flags(slug))`,
+        `${FEATURED_DISH_COLUMNS},dish_images(dish_id,url,sort_order,media_approved_for_display,media_rights_status,media_source_url,image_quality_score,hero_eligible,perceptual_hash),dish_dietary_flags(dietary_flags(slug)),${HOME_CLAIMS}`,
       )
       .in("venue_id", ids)
       .limit(limit);
@@ -3309,6 +3254,7 @@ export async function listDishesForVenuesViaBatch(
         venueLookup.get(venueId),
         presentationByDishId.get(toString(row.id)),
       );
+      Object.assign(dish, mapEvidenceProjectionFields(row));
       const displayed =
         imageRows.find((image) => catalogDisplayImageUrl(image, "url") === dish.imageUrl) ?? row;
       dish.mediaRightsStatus = toString(displayed.media_rights_status) || undefined;

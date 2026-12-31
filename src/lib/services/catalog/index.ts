@@ -13,7 +13,7 @@ import {
   RequestAbortedError,
   throwIfRequestAborted,
 } from "@/lib/services/requestAborted";
-import { shareAbortableInFlight } from "@/lib/services/supabase/shareInFlight";
+import { shareAbortableInFlight, shareInFlight } from "@/lib/services/supabase/shareInFlight";
 import {
   sanitizeCatalogCardImageUrl,
   sanitizeCatalogMediaUrl,
@@ -1221,19 +1221,6 @@ export const catalogRawService = {
     );
   },
 
-  peekDishes(request: CatalogPageRequest): CatalogPage<CatalogRawDishCard> | null {
-    const args = withFoodKeywords(normaliseRequest(request), request);
-    return readCache<CatalogPage<CatalogRawDishCard>>(pageCache, catalogRequestKey("dishes", args));
-  },
-
-  peekVenues(request: CatalogPageRequest): CatalogPage<CatalogRawVenueCard> | null {
-    const args = withFoodKeywords(normaliseRequest(request), request);
-    return readCache<CatalogPage<CatalogRawVenueCard>>(
-      pageCache,
-      catalogRequestKey("venues", args),
-    );
-  },
-
   async listDishes(
     request: CatalogPageRequest,
     options: CatalogReadOptions = {},
@@ -1251,8 +1238,6 @@ export const catalogRawService = {
       options.signal,
     );
     if (options.tasteVectors === "later") return page;
-    // Plain nearby browsing is ordered by distance, so it never waits for a second request.
-    if (!request.query?.trim() && (request.sort ?? "quality") === "nearby") return page;
     const withVectors = await withDishTasteVectors(page);
     throwIfRequestAborted(options.signal);
     return withVectors;
@@ -1277,7 +1262,7 @@ export const catalogRawService = {
   },
 
   /** Typeahead for Search home; under two characters it returns popular food types. */
-  async suggest(prefix: string, options: CatalogReadOptions = {}): Promise<CatalogSuggestion[]> {
+  async suggest(prefix: string): Promise<CatalogSuggestion[]> {
     const trimmed = prefix.trim().slice(0, 64);
     const args = {
       p_prefix: trimmed.length >= CATALOG_SUGGEST_MIN_CHARS ? trimmed : null,
@@ -1287,15 +1272,10 @@ export const catalogRawService = {
     const cached = readCache<CatalogSuggestion[]>(suggestCache, key);
     if (cached) return cached;
     // A press-in, a fast typist and the screen can ask for the same text at once: one request.
-    return shareAbortableInFlight(
-      getSupabaseClient(),
-      key,
-      async (signal) => {
-        const items = mapSuggestions(await callRawRpc("catalog_suggest", args, signal));
-        return writeCache(suggestCache, key, items, PAGE_TTL_MS);
-      },
-      options.signal,
-    );
+    return shareInFlight(getSupabaseClient(), key, async () => {
+      const items = mapSuggestions(await callRawRpc("catalog_suggest", args));
+      return writeCache(suggestCache, key, items, PAGE_TTL_MS);
+    });
   },
 
   /** Malls, hawker centres and food courts by name and/or position. */

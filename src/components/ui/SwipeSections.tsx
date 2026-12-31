@@ -9,6 +9,11 @@ type Props = {
   onSwipeLeft?: () => void;
   /** A swipe to the right inside the page (the previous section). */
   onSwipeRight?: () => void;
+  capture?: boolean;
+  allowLeftEdgeSwipe?: boolean;
+  allowRightEdgeSwipe?: boolean;
+  shouldIgnoreCapture?: () => boolean;
+  onTouchBeginCapture?: () => void;
   children: ReactNode;
   style?: StyleProp<ViewStyle>;
 };
@@ -20,16 +25,36 @@ type Props = {
  * system swipe is never blocked). Vertical scrolling inside is untouched: the swipe only takes
  * over once the finger has moved sideways first.
  */
-export function SwipeSections({ onSwipeLeft, onSwipeRight, children, style }: Props) {
-  const panHandlers = useSwipeResponder("content", (intent) => {
-    if (intent === "content-left" && onSwipeLeft) {
-      selectHaptic();
-      onSwipeLeft();
-    } else if (intent === "content-right" && onSwipeRight) {
-      selectHaptic();
-      onSwipeRight();
-    }
-  });
+export function SwipeSections({
+  onSwipeLeft,
+  onSwipeRight,
+  capture,
+  allowLeftEdgeSwipe,
+  allowRightEdgeSwipe,
+  shouldIgnoreCapture,
+  onTouchBeginCapture,
+  children,
+  style,
+}: Props) {
+  const panHandlers = useSwipeResponder(
+    "content",
+    (intent) => {
+      if (intent === "content-left" && onSwipeLeft) {
+        selectHaptic();
+        onSwipeLeft();
+      } else if (intent === "content-right" && onSwipeRight) {
+        selectHaptic();
+        onSwipeRight();
+      }
+    },
+    {
+      captureContent: capture,
+      allowLeftEdge: allowLeftEdgeSwipe,
+      allowRightEdge: allowRightEdgeSwipe,
+      shouldIgnoreCapture,
+      onTouchBeginCapture,
+    },
+  );
   const enabled = Boolean(onSwipeLeft || onSwipeRight);
 
   return (

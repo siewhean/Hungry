@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 
 import { cleanup, render } from "@/test/render";
-import { useSwipeResponder, type SwipeMode } from "@/features/navigation/useSwipeResponder";
+import {
+  useSwipeResponder,
+  type SwipeMode,
+  type SwipeResponderOptions,
+} from "@/features/navigation/useSwipeResponder";
 import type { SwipeIntent } from "@/features/navigation/swipeIntent";
 
 afterEach(cleanup);
@@ -36,11 +40,11 @@ function touch(x: number, y: number, t: number, startX: number, startY: number, 
   };
 }
 
-async function mountResponder(mode: SwipeMode) {
+async function mountResponder(mode: SwipeMode, options?: SwipeResponderOptions) {
   const intents: SwipeIntent[] = [];
   let handlers: Handlers | undefined;
   function Probe() {
-    handlers = useSwipeResponder(mode, (intent) => intents.push(intent));
+    handlers = useSwipeResponder(mode, (intent) => intents.push(intent), options);
     return null;
   }
   await render(<Probe />);
@@ -53,7 +57,9 @@ async function mountResponder(mode: SwipeMode) {
     call("onStartShouldSetResponder", touch(startX, y0, 0, startX, y0, 0));
     const mid = touch((startX + endX) / 2, y0 + dy / 2, 80, startX, y0, 0);
     const moveShould =
-      mode === "edge" ? "onMoveShouldSetResponderCapture" : "onMoveShouldSetResponder";
+      mode === "edge" || options?.captureContent
+        ? "onMoveShouldSetResponderCapture"
+        : "onMoveShouldSetResponder";
     const taken = Boolean(call(moveShould, mid));
     if (taken) {
       call("onResponderGrant", mid);
@@ -86,4 +92,20 @@ test("a content swipe changes section, and leaves the edges to page navigation",
   assert.equal(swipe(6, 200), false, "the left edge stays the system's back swipe");
   assert.equal(swipe(385, 150), false, "the right edge belongs to page navigation");
   assert.deepEqual(intents, ["content-left", "content-right"]);
+});
+
+test("captureContent captures horizontal drags, respects shouldIgnoreCapture, and maps allowed edges", async () => {
+  let ignore = false;
+  const { intents, swipe } = await mountResponder("content", {
+    captureContent: true,
+    allowLeftEdge: true,
+    allowRightEdge: true,
+    shouldIgnoreCapture: () => ignore,
+  });
+  assert.equal(swipe(6, 200), true, "left-edge swipe maps to content-right when allowed");
+  assert.equal(swipe(385, 150), true, "right-edge swipe maps to content-left when allowed");
+  assert.equal(swipe(200, 210, 90), false, "vertical scroll is left to child ScrollView/FlashList");
+  ignore = true;
+  assert.equal(swipe(300, 120), false, "ignored when horizontal child rail owns the touch");
+  assert.deepEqual(intents, ["content-right", "content-left"]);
 });

@@ -51,8 +51,6 @@ export const ACT3_CURATED_CUISINE_RAILS: readonly CuratedCuisineRailDef[] = [
 ];
 
 export type HomeFeedBlock =
-  | { id: string; kind: "search_bar" }
-  | { id: string; kind: "page_intro" }
   | { id: string; kind: "top_picks" }
   | { id: string; kind: "food_styles" }
   | { id: string; kind: "daily_crave" }
@@ -159,7 +157,8 @@ export function buildInterleavedHomeFeed(input: BuildInterleavedHomeFeedInput): 
   }
   if (input.hasNearYou) {
     blocks.push({ id: "rail:nearYou", kind: "dish_rail", railId: "nearYou" });
-  } else if (!input.topPicksVisible && input.hasMealFallback) {
+  }
+  if (!input.topPicksVisible && input.hasMealFallback) {
     blocks.push({ id: "rail:mealFallback", kind: "dish_rail", railId: "mealFallback" });
   }
 
@@ -262,7 +261,6 @@ export function buildInterleavedHomeFeed(input: BuildInterleavedHomeFeedInput): 
 
 export interface BuildInterleavedMallFeedInput {
   hasTopPicksSection: boolean;
-  hasFoodStyles: boolean;
   hasForYou: boolean;
   hasDietaryNearby: boolean;
   hasWhatsHere: boolean;
@@ -300,10 +298,7 @@ export function buildInterleavedMallFeed(input: BuildInterleavedMallFeedInput): 
     }
   };
 
-  // Inside a mall its own stalls lead the page.
-  if (input.hasWhatsHere) blocks.push({ id: "mall:whats_here", kind: "mall_whats_here" });
   if (input.hasTopPicksSection) blocks.push({ id: "slot:top_picks", kind: "top_picks" });
-  if (input.hasFoodStyles) blocks.push({ id: "slot:food_styles", kind: "food_styles" });
   if (input.hasForYou) blocks.push({ id: "mall:for_you", kind: "mall_for_you" });
   if (input.hasDietaryNearby) {
     blocks.push({ id: "rail:dietaryNearby", kind: "dish_rail", railId: "dietaryNearby" });
@@ -313,6 +308,7 @@ export function buildInterleavedMallFeed(input: BuildInterleavedMallFeedInput): 
   } else if (input.featuredLoading) {
     blocks.push({ id: "slot:featured_skeleton", kind: "featured_skeleton" });
   }
+  if (input.hasWhatsHere) blocks.push({ id: "mall:whats_here", kind: "mall_whats_here" });
   pushFeatured(2);
   if (input.hasMallAround) blocks.push({ id: "mall:around", kind: "mall_around" });
   if (input.hasTrending)

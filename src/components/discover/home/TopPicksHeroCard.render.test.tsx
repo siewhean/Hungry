@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test, { afterEach } from "node:test";
 
+import { act } from "react";
 import { searchResultToDiscoverBite } from "@/features/discover/bites";
 import { dishes } from "@/lib/services/mock/data";
 import { cleanup, render } from "@/test/render";
@@ -28,6 +29,7 @@ test("equal rows keep the eligible order and tap targets, including a missing ph
       onRefreshPicks={(ids) => refreshed.push(...ids)}
     />,
   );
+  assert.ok(!view.findByTestId("top-picks-lead-photo"));
   assert.ok(view.findByText("Your top 3 for lunch"));
   assert.ok(view.findByText("Within 1 km"));
   assert.ok(view.findByText("Within 322 m"));
@@ -134,5 +136,93 @@ test("C1 Option A renders lead #1 with save heart, 2 compact rows with chevrons,
   const saveBtn = view.findByTestId(`top-picks-save-${picks[0]!.dishId}`)!;
   assert.match(saveBtn.getAttribute("aria-label") ?? "", /^Remove .* from saved$/);
   await view.press(saveBtn);
-  assert.deepEqual(toggled, [picks[0]!.dishId]);
+  const saveBtn2 = view.findByTestId(`top-picks-save-${picks[1]!.dishId}`)!;
+  const saveBtn3 = view.findByTestId(`top-picks-save-${picks[2]!.dishId}`)!;
+  assert.match(saveBtn2.getAttribute("aria-label") ?? "", /^Save /);
+  assert.match(saveBtn3.getAttribute("aria-label") ?? "", /^Save /);
+  await view.press(saveBtn2);
+  await view.press(saveBtn3);
+  assert.deepEqual(
+    toggled,
+    picks.map((bite) => bite.dishId),
+  );
+});
+
+test("truncated image paths are omitted, unexpected network errors preserve the lead frame", async () => {
+  for (const suffix of ["(2", "(2).jpg"]) {
+    const first = {
+      ...picks[0]!,
+      imageSourceType: "dish" as const,
+      photoUrl: "https://example.org/product%20" + suffix,
+    };
+    const view = await render(
+      <TopPicksHeroCard
+        mealLabel="Dinner"
+        bites={[first]}
+        dishById={new Map()}
+        onOpenBite={() => {}}
+      />,
+    );
+    const frame = view.findByTestId("top-picks-lead-photo");
+    if (suffix === "(2") assert.ok(!frame);
+    else {
+      const image = frame?.querySelector<HTMLElement & { __triggerError?: () => void }>(
+        "[data-uri]",
+      );
+      assert.ok(image?.__triggerError);
+      await act(async () => {
+        image.__triggerError?.();
+      });
+      assert.equal(view.findByTestId("top-picks-lead-photo"), frame);
+      assert.ok(!frame?.querySelector("[data-uri]"));
+    }
+    assert.ok(view.findByTestId(`top-picks-dish-${first.dishId}`));
+    await cleanup();
+  }
+});
+
+test("Top 3 keeps the same ranked dish and frame when its first photo fails", async () => {
+  const dish = dishes[0]!;
+  const primary = "https://example.org/main.jpg";
+  const backup = "https://example.org/backup.jpg";
+  const view = await render(
+    <TopPicksHeroCard
+      mealLabel="Dinner"
+      bites={[
+        { ...picks[0]!, photoUrl: primary, imageSourceType: "dish" },
+        { ...picks[1]!, photoUrl: "https://example.org/venue.jpg", imageSourceType: "venue" },
+        {
+          ...picks[2]!,
+          photoUrl: "https://media.usehungry.com/catalog/dish-assets/test.jpg",
+          imageSourceType: "dish",
+        },
+      ]}
+      dishById={new Map([[dish.id, { ...dish, imageUrl: primary, gallery: [primary, backup] }]])}
+      onOpenBite={() => {}}
+    />,
+  );
+  const frame = view.findByTestId("top-picks-lead-photo");
+  const image = frame?.querySelector<HTMLElement & { __triggerError?: () => void }>("[data-uri]");
+  assert.equal(image?.getAttribute("data-uri"), primary);
+  await act(async () => {
+    image?.__triggerError?.();
+  });
+  assert.equal(view.findByTestId("top-picks-lead-photo"), frame);
+  assert.equal(frame?.querySelector("[data-uri]")?.getAttribute("data-uri"), backup);
+  assert.ok(view.findByText("#2"));
+  assert.ok(!view.findByTestId("top-picks-photo-2")?.querySelector("[data-uri]"));
+  assert.ok(view.findByText("Illustration"));
+  const art = view
+    .findByTestId("top-picks-photo-3")
+    ?.querySelector<HTMLElement & { __triggerError?: () => void }>("[data-uri]");
+  assert.ok(art?.__triggerError);
+  await act(async () => {
+    art.__triggerError?.();
+  });
+  assert.ok(view.findByText("#3"));
+  assert.doesNotMatch(view.text(), /Illustration/);
+  assert.doesNotMatch(
+    view.findByLabel(/^Pick 3 of 3,/)?.getAttribute("aria-label") ?? "",
+    /illustration/i,
+  );
 });

@@ -10,19 +10,22 @@ import type {
 // Veto explicit conflicts only. A matching label is still required, and the
 // absence of a keyword is not evidence about ingredients or certification.
 const BEEF =
-  /\b(?:beef|steak|brisket|wagyu|sirloin|ribeye|rendang|oxtail|short\s*ribs?)\b|牛肉|牛排/i;
+  /\b(?:beef(?:balls?|cakes?|steak)?|daging\s+lembu|steak|brisket|wagyu|sirloin|ribeye|rendang|oxtail|short\s*ribs?)\b|牛肉|牛丸|牛排|牛腩|牛筋|牛肚|^牛$/i;
 const PORK =
-  /\b(?:pork|bacon|lard|char\s*siu|char\s*siew|siew\s*yok|bak\s*kut\s*teh|bak\s*chor|lor\s*bak|lap\s*cheong|tonkotsu|chashu|kurobuta|iberico|spam|ham)\b|猪肉|豬肉|猪油|豬油|叉烧|叉燒/i;
+  /\b(?:pork|babi|bacon|lard|char\s*siu|char\s*siew|siew\s*yok|bak\s*kut\s*teh|bak\s*chor|lor\s*bak|lap\s*cheong|tonkotsu|chashu|kurobuta|iberico|spam|ham)\b|肉骨茶|肉脞|[猪豬](?:肉|肝|排|脚|腳)|^[猪豬]$|猪油|豬油|叉烧|叉燒/i;
 const MEAT =
-  /\b(?:chickens?|mutton|lamb|duck|turkey|goose|venison|sausages?|ayam)\b|鸡肉|雞肉|羊肉/i;
+  /\b(?:meat(?:\s*balls?)?|poultry|chickens?|mutton|lamb|duck|turkey|goose|venison|sausages?|ayam)\b|^[鸡雞鸭鴨]$|[鸡雞](?:肉|饭|飯|腿|翅|汤|湯|排)|[鸭鴨](?:肉|饭|飯|腿|汤|湯)|羊肉|[烧燒炸烤白斩斬油盐鹽]鸡|[燒炸烤白斬油鹽]雞/i;
 const FISH =
-  /\b(?:fish|fishballs?|salmon|tuna|cod|saba|mackarel|mackerel|anchov(?:y|ies)|ikan\s*bilis)\b|鱼肉|魚肉|鱼丸|魚丸/i;
+  /\b(?:fish(?:heads?|balls?|cakes?|paste|sauce|stock)?|sardines?|salmon|tuna|cod|saba|mackarel|mackerel|anchov(?:y|ies)|ikan(?:\s*bilis)?)\b|^[鱼魚]$|[鱼魚](?:片|汤|湯|头|頭|排|饼|餅)|三文[鱼魚]|鲑鱼|鮭魚|鱼露|魚露|鱼肉|魚肉|鱼丸|魚丸/i;
+const SEAFOOD = /\bseafood\b|海鲜|海鮮/i;
 const MOLLUSC =
-  /\b(?:clams?|mussels?|oysters?|scallops?|cockles?|hum|sotong|squid|octopus|lala)\b/i;
-const SHELLFISH = /\b(?:prawns?|shrimps?|crabs?|lobsters?|crayfish|belacan)\b|虾|蝦|蟹/i;
-const EGG = /\b(?:eggs?|mayo|mayonnaise|custard)\b|鸡蛋|雞蛋/i;
+  /\b(?:mollus[ck]s?|clams?|mussels?|oysters?|scallops?|cockles?|hum|sotong|squid|octopus|lala)\b/i;
+const SHELLFISH =
+  /\b(?:crustaceans?|shellfish|hae\s+bee|udang|prawns?|shrimps?|crabs?|lobsters?|crayfish|belacan)\b|虾|蝦|蟹/i;
+const EGG =
+  /\b(?:eggs?|telur|omelettes?|omelets?|mayo|mayonnaise|custard)\b|[鸡雞鸭鴨煎炒咸鹹蒸卤滷]蛋|荷包蛋|蛋[挞撻塔]|蛋包[饭飯]|蛋炒[饭飯]|^蛋$|蛋黄|蛋黃|蛋白液/i;
 const DAIRY =
-  /\b(?:cheese|mozzarella|cheddar|parmesan|milk|butter|cream|yogh?urt|whey|ghee)\b|牛奶|奶酪/i;
+  /\b(?:dairy|susu\s+pekat|cheese|mozzarella|cheddar|parmesan|milk|butter|cream|yogh?urt|whey|casein(?:ates?)?|ghee)\b|牛奶|奶油|奶酪|酪蛋白/i;
 const PEANUT = /\b(?:peanuts?|satay\s+sauce|kacang)\b|花生/i;
 const NUT =
   /\b(?:nuts?|almonds?|cashews?|walnuts?|pistachios?|hazelnuts?|pecans?|macadamias?|praline|nutella)\b/i;
@@ -31,8 +34,8 @@ const CONFLICTS: Partial<Record<DietaryFlag, RegExp[]>> = {
   beef_free: [BEEF],
   pork_free: [PORK],
   halal: [PORK],
-  vegetarian: [MEAT, BEEF, PORK, FISH, MOLLUSC, SHELLFISH],
-  vegan: [MEAT, BEEF, PORK, FISH, MOLLUSC, SHELLFISH, EGG, DAIRY, /\bhoney\b/i],
+  vegetarian: [MEAT, BEEF, PORK, SEAFOOD, FISH, MOLLUSC, SHELLFISH],
+  vegan: [MEAT, BEEF, PORK, SEAFOOD, FISH, MOLLUSC, SHELLFISH, EGG, DAIRY, /\bhoney\b/i],
   pescatarian: [MEAT, BEEF, PORK],
   fish_free: [FISH],
   mollusc_free: [MOLLUSC],
@@ -41,14 +44,14 @@ const CONFLICTS: Partial<Record<DietaryFlag, RegExp[]>> = {
   dairy_free: [DAIRY],
   peanut_free: [PEANUT],
   nut_free: [NUT, PEANUT],
-  soy_free: [/\b(?:soya?|tofu|tempeh|edamame)\b|豆腐|豆浆/i],
+  soy_free: [/\b(?:soya?(?:beans?)?|tau\s+(?:kwa|pok|hu)|tofu|tempeh|edamame)\b|豆腐|豆浆/i],
   sesame_free: [/\b(?:sesame|tahini)\b|芝麻/i],
   mustard_free: [/\bmustard\b/i],
   celery_free: [/\bcelery\b/i],
-  allium_free: [/\b(?:garlic|onions?|shallots?|leeks?|chives?|scallions?)\b/i],
+  allium_free: [/\b(?:allium|garlic|onions?|shallots?|leeks?|chives?|scallions?)\b/i],
   lupin_free: [/\blupins?\b/i],
   sulphite_free: [/\bsulphites?\b|\bsulfites?\b/i],
-  gluten_free: [/\b(?:gluten|wheat|barley|rye)\b/i],
+  gluten_free: [/\b(?:gluten|wheat|barley|rye)\b|小[麦麥]/i],
 };
 
 const ALLERGEN_FLAGS = new Set<DietaryFlag>([
@@ -69,8 +72,6 @@ const ALLERGEN_FLAGS = new Set<DietaryFlag>([
   "gluten_free",
 ]);
 
-const HALAL_CERT_STATUSES = new Set<CertificationStatus>(["muis_halal", "muslim_owned"]);
-const AUTHORITATIVE_LEVELS = new Set<DietaryEvidenceLevel>(["certified", "verified"]);
 const AUTHORITATIVE_CLAIM_SOURCES = new Set([
   "certification",
   "merchant_declaration",
@@ -103,12 +104,17 @@ export interface DietaryRequirementAssessment {
 function ingredientText(value: string): string {
   return value
     .normalize("NFKC")
+    .replaceAll("_", " ")
     .replace(
-      /\b(?:peanut|nut|egg|dairy|milk|gluten|wheat|soy|pork|beef|fish|shellfish|sesame|mustard|celery|lupin|allium|sulphite|sulfite|mollusc)[- ]free\b/gi,
+      /(?:素|仿)(?:[烧燒烤炸][鸡雞]|三文[鱼魚]|肉骨茶|肉脞|牛腩|[牛猪豬鸡雞鸭鴨鱼魚](?:肉|片|丸|排|腿|翅)?)/g,
       " ",
     )
     .replace(
-      /\b(?:plant[- ]?based|vegan|vegetarian|mock|impossible|beyond|meatless)\s+(?:beef(?:\s+rendang)?|chicken|pork|fish|bacon|ham|sausage|prawn|duck|lamb)\b/gi,
+      /\b(?:meat|seafood|peanut|nut|egg|dairy|milk|gluten|wheat|soy|pork|beef|fish|shellfish|sesame|mustard|celery|lupin|allium|sulphite|sulfite|mollusc)[- ]free\b/gi,
+      " ",
+    )
+    .replace(
+      /\b(?:plant[- ]?based|vegan|vegetarian|mock|impossible|beyond|meatless)\s+(?:meat(?:\s*balls?)?|seafood|oyster\s+sauce|beef(?:balls?|\s+rendang)?|chicken|pork|fish|bacon|ham|sausage|prawn|duck|lamb)\b/gi,
       " ",
     )
     .replace(/\b(chicken|mutton|lamb|duck)\s+rendang\b/gi, "$1")
@@ -124,17 +130,36 @@ function ingredientText(value: string): string {
     .replace(/\bcoconut\s+cream\b/gi, "coconut");
 }
 
-function isExpired(isoDate: string | undefined, nowMs: number): boolean {
-  if (!isoDate?.trim()) return false;
-  const parsed = Date.parse(isoDate);
-  return Number.isFinite(parsed) && parsed < nowMs;
+// PG emits dates and timestamptz. Reject ambiguous local times and invalid dates
+// rather than allowing Date.parse to normalise a bad validity period.
+function evidenceTime(date: string): number {
+  const value = date.trim();
+  if (!/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))?$/.test(value))
+    return NaN;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return NaN;
+  const day = value.slice(0, 10);
+  if (new Date(day).toISOString().slice(0, 10) !== day) return NaN;
+  return parsed;
 }
 
-function findClaim(
-  dish: DietaryEvidenceDishInput,
-  flag: DietaryFlag,
-): DishDietaryClaim | undefined {
-  return dish.dietaryClaims?.find((c) => c.requirement === flag);
+function isExpired(isoDate: string | undefined, nowMs: number): boolean {
+  if (isoDate === undefined) return false;
+  const parsed = evidenceTime(isoDate);
+  return !Number.isFinite(parsed) || parsed <= nowMs;
+}
+
+function hasCurrentSource(claim: DishDietaryClaim, nowMs: number): boolean {
+  return (
+    claim.status === "verified" &&
+    AUTHORITATIVE_CLAIM_SOURCES.has(claim.sourceType) &&
+    (claim.scope === "dish" || claim.scope === "outlet") &&
+    Boolean(claim.sourceReference?.trim()) &&
+    Boolean(claim.verifiedAt && evidenceTime(claim.verifiedAt) <= nowMs) &&
+    (claim.sourceType !== "manual_review" || Boolean(claim.reviewedBy?.trim())) &&
+    (claim.sourceType !== "certification" || Boolean(claim.expiresAt)) &&
+    !isExpired(claim.expiresAt, nowMs)
+  );
 }
 
 function matchesStructuredAllergen(
@@ -144,11 +169,26 @@ function matchesStructuredAllergen(
   if (!values?.length) return false;
   const patterns = CONFLICTS[flag];
   if (!patterns?.length) return false;
-  const needleBase = flag.replace(/_free$/, "").toLowerCase();
   return values.some((raw) => {
-    const clean = raw.normalize("NFKC").toLowerCase().trim();
+    const clean = raw.normalize("NFKC").toLowerCase().trim().replaceAll("_", " ");
     if (!clean) return false;
-    if (clean === needleBase || clean.includes(needleBase)) return true;
+    // Handle parent canonical tags stored in public.dishes.allergens (e.g. 'seafood', 'meat', 'tree_nut').
+    if (
+      /\bseafood\b/.test(clean) &&
+      (flag === "vegetarian" ||
+        flag === "vegan" ||
+        flag === "fish_free" ||
+        flag === "shellfish_free" ||
+        flag === "mollusc_free")
+    ) {
+      return true;
+    }
+    if (
+      /\bmeat\b/.test(clean) &&
+      (flag === "vegetarian" || flag === "vegan" || flag === "pescatarian")
+    ) {
+      return true;
+    }
     return patterns.some((p) => p.test(clean));
   });
 }
@@ -160,21 +200,34 @@ export function detectDietaryContradictions(
 ): DietaryFlag[] {
   if (!requiredFlags.length) return [];
   // Do not let a qualifier in the title change the meaning of the description or ingredients.
-  const structuredText = [
+  const fields = [
     ingredientText(dish.name ?? ""),
     ingredientText(dish.description ?? ""),
     ...(dish.ingredients ?? []).map((item) => ingredientText(item)),
-  ].join(" ");
+  ]
+    .map((field) => field.trim())
+    .filter(Boolean);
 
   return requiredFlags.filter((flag) => {
-    const claim = findClaim(dish, flag);
-    if (claim?.status === "contradicted") return true;
-    if (claim?.status === "expired" || isExpired(claim?.expiresAt, nowMs)) return true;
+    if (
+      dish.dietaryClaims?.some(
+        (claim) =>
+          claim.requirement === flag &&
+          (claim.status === "contradicted" ||
+            claim.status === "expired" ||
+            isExpired(claim.expiresAt, nowMs)),
+      )
+    )
+      return true;
     if (flag === "halal" && isExpired(dish.certificationExpiryDate, nowMs)) return true;
-    if (CONFLICTS[flag]?.some((pattern) => pattern.test(structuredText))) return true;
-    if (ALLERGEN_FLAGS.has(flag)) {
-      if (matchesStructuredAllergen(dish.allergens, flag)) return true;
-      if (matchesStructuredAllergen(dish.possibleCrossContact, flag)) return true;
+    if (CONFLICTS[flag]?.some((pattern) => fields.some((field) => pattern.test(field))))
+      return true;
+    // Declared/structured allergens contradict ALL dietary requirements (incl. vegan, vegetarian,
+    // pescatarian, halal, beef_free, pork_free), not just explicit *_free flags.
+    if (matchesStructuredAllergen(dish.allergens, flag)) return true;
+    // Cross-contact remains scoped to explicit allergen-free requirements.
+    if (ALLERGEN_FLAGS.has(flag) && matchesStructuredAllergen(dish.possibleCrossContact, flag)) {
+      return true;
     }
     return false;
   });
@@ -189,7 +242,8 @@ export function evaluateDietaryRequirement(
   flag: DietaryFlag,
   nowMs = Date.now(),
 ): DietaryRequirementAssessment {
-  const claim = findClaim(dish, flag);
+  const claims = dish.dietaryClaims?.filter((c) => c.requirement === flag) ?? [];
+  const claim = claims[0];
   if (claim?.status === "contradicted") {
     return { flag, status: "contradicted", reason: "claim_contradicted" };
   }
@@ -203,75 +257,35 @@ export function evaluateDietaryRequirement(
     return { flag, status: "contradicted", reason: "ingredient_or_allergen_conflict" };
   }
 
-  const hasIngredients = Boolean(dish.ingredients && dish.ingredients.length > 0);
-  const hasFlag = Boolean(dish.dietaryFlags?.includes(flag));
-  const hasAuthLevel = Boolean(
-    dish.dietaryEvidenceLevel && AUTHORITATIVE_LEVELS.has(dish.dietaryEvidenceLevel),
-  );
-  const claimVerified =
-    claim?.status === "verified" && AUTHORITATIVE_CLAIM_SOURCES.has(claim.sourceType);
+  // The catalogue has a unique (dish, requirement) key. Unknown, conflicting
+  // or incomplete records cannot be promoted by tags or a partial ingredient list.
+  if (!claim || claims.length !== 1 || !hasCurrentSource(claim, nowMs)) {
+    return { flag, status: "unverified", reason: "missing_authoritative_evidence" };
+  }
 
   if (flag === "halal") {
-    const certOk = Boolean(
-      dish.certificationStatus &&
-      HALAL_CERT_STATUSES.has(dish.certificationStatus) &&
-      dish.certificationScope &&
-      dish.certificationScope !== "unknown",
-    );
-    const certClaimOk = Boolean(
-      claim?.status === "verified" &&
+    if (
       claim.sourceType === "certification" &&
-      claim.scope &&
-      claim.scope !== "unknown",
-    );
-    if (certOk || certClaimOk) {
+      dish.certificationStatus === "muis_halal" &&
+      (dish.certificationScope === undefined || dish.certificationScope === claim.scope)
+    ) {
       return { flag, status: "verified", reason: "halal_certification_verified" };
     }
     return { flag, status: "unverified", reason: "halal_requires_valid_certification" };
   }
 
-  if (flag === "vegetarian") {
-    const declaredOk =
-      dish.certificationStatus === "vegetarian_declared" ||
-      dish.certificationStatus === "vegan_certified" ||
-      (hasFlag && hasAuthLevel);
-    if (claimVerified || (hasFlag && hasIngredients) || declaredOk) {
-      return { flag, status: "verified", reason: "vegetarian_evidence_verified" };
-    }
-    return { flag, status: "unverified", reason: "vegetarian_missing_ingredients_or_declaration" };
-  }
-
-  if (flag === "vegan") {
-    const veganCertOk = dish.certificationStatus === "vegan_certified" || (hasFlag && hasAuthLevel);
-    if (claimVerified || (hasFlag && hasIngredients) || veganCertOk) {
-      return { flag, status: "verified", reason: "vegan_evidence_verified" };
-    }
-    return { flag, status: "unverified", reason: "vegan_missing_ingredients_or_declaration" };
-  }
-
-  if (flag === "pork_free" || flag === "beef_free") {
-    if (claimVerified || (hasFlag && (hasIngredients || hasAuthLevel))) {
-      return { flag, status: "verified", reason: `${flag}_evidence_verified` };
-    }
-    return { flag, status: "unverified", reason: `${flag}_missing_authoritative_evidence` };
-  }
-
   if (ALLERGEN_FLAGS.has(flag)) {
-    const allergenClaimVerified =
-      claim?.status === "verified" &&
-      (claim.sourceType === "ingredient_source" ||
-        claim.sourceType === "merchant_declaration" ||
-        claim.sourceType === "manual_review");
-    if (allergenClaimVerified || (hasFlag && hasIngredients && dish.allergens !== undefined)) {
-      return { flag, status: "verified", reason: "allergen_evidence_verified" };
+    if (
+      claim.sourceType === "certification" ||
+      !Array.isArray(dish.allergens) ||
+      !Array.isArray(dish.possibleCrossContact)
+    ) {
+      return { flag, status: "unverified", reason: "allergen_missing_ingredient_or_allergen_data" };
     }
-    return { flag, status: "unverified", reason: "allergen_missing_ingredient_or_allergen_data" };
+    return { flag, status: "verified", reason: "allergen_evidence_verified" };
   }
 
-  if (claimVerified || (hasFlag && hasAuthLevel)) {
-    return { flag, status: "verified", reason: "requirement_evidence_verified" };
-  }
-  return { flag, status: "unverified", reason: "missing_authoritative_evidence" };
+  return { flag, status: "verified", reason: "requirement_evidence_verified" };
 }
 
 export function evaluateDietaryEvidenceStrict(
@@ -294,15 +308,15 @@ export function hasVerifiedDietaryEvidence(
 ): boolean {
   if (!requiredFlags.length) return true;
   const nowMs = options?.nowMs ?? Date.now();
-  // Always reject explicit contradictions, cross-contact warnings, and expired certs.
-  if (detectDietaryContradictions(dish, requiredFlags, nowMs).length > 0) return false;
-  if (options?.strictProvenance) {
-    return evaluateDietaryEvidenceStrict(dish, requiredFlags, nowMs).passed;
+  if (options?.strictProvenance !== false) {
+    return requiredFlags.every(
+      (flag) => evaluateDietaryRequirement(dish, flag, nowMs).status === "verified",
+    );
   }
-  // Shadow-mode baseline gate: require every flag to be present (or explicitly verified claim)
-  // and free of contradictions / expiry.
+  // Explicit opt-out only for the pre-cutover comparison in the shadow audit.
+  if (detectDietaryContradictions(dish, requiredFlags, nowMs).length > 0) return false;
   return requiredFlags.every((flag) => {
-    const claim = findClaim(dish, flag);
+    const claim = dish.dietaryClaims?.find((c) => c.requirement === flag);
     if (claim?.status === "verified") return true;
     if (claim && claim.status !== "unknown") return false;
     return Boolean(dish.dietaryFlags?.includes(flag));

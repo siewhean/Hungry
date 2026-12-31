@@ -37,7 +37,6 @@ import {
   useChipInk,
 } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
-import { isRequestAbortedError } from "@/lib/services/requestAborted";
 import { appendUniqueById } from "@/lib/services/catalog/paging";
 import type { MoodSearchIntent } from "@/types/domain";
 import { ParsedQueryChips } from "@/features/search/ParsedQueryChips";
@@ -51,7 +50,6 @@ import {
 import { SearchEmptyState } from "@/features/search/SearchEmptyState";
 import { parseSearchQuery, type ParsedQueryPart } from "@/features/search/queryParser";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
-import { multiInterestTasteMatch } from "@/lib/ai/multiInterestTaste";
 import { resolveSearchQueryToIntent } from "@/lib/ai/searchIntentVector";
 import {
   RANKING_VERSION,
@@ -59,6 +57,14 @@ import {
   setLastOpenedSlateContext,
 } from "@/hooks/useImplicitSignalCollector";
 import { useFeedFeedbackStore } from "@/store/useFeedFeedbackStore";
+import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
+import { selectPreferencesOwnedBy, usePreferenceV3Store } from "@/store/usePreferenceV3Store";
+import { getCurrentMealSlot } from "@/features/discover/mealTime";
+import { activeMutedFoodTypes } from "@/features/discover/personalFeedback";
+import { getRailHandoff } from "@/features/discover/railHandoff";
+import { rankTopResultsForUser } from "@/features/search/rankTopResultsForUser";
+import { buildFoodHistory, normalizeFoodType } from "@/lib/ai/foodHistory";
+import { hasActivePreferenceSignals } from "@/lib/ai/preferenceEngineV3";
 import { SearchResultRow, SearchResultRowSkeleton } from "@/components/search/SearchResultRow";
 import { filterOpenNow, venueIdOfResult, venueIdsToRead } from "@/features/search/openNowFilter";
 import type { VenueSummary } from "@/types/domain";
@@ -85,7 +91,6 @@ import {
   ratingPillText,
   roundCoordinate,
   stallCardDetail,
-  stallCardImage,
   toggleFilterId,
   type BrowseFilterId,
   type BrowseItem,
@@ -128,7 +133,6 @@ import { reportError } from "@/lib/monitoring/reportError";
 import { getEffectiveLocation, useLocationStore } from "@/store/useLocationStore";
 import { MoreLikeThisRail } from "@/components/recommendations/MoreLikeThisRail";
 import { useTasteSearch, useTrustedPalate } from "@/features/recommendations/tasteSlates";
-import { createPageLoadGate } from "@/features/search/pageLoadGate";
 import { canonicalizeSearchTypo } from "@/features/search/sgAliases";
 import { resolveUserQuickBudget } from "@/features/search/budgetPreferences";
 import { useProfileStore } from "@/store/useProfileStore";
@@ -167,7 +171,7 @@ const FOOD_GROUP_OPTIONS = FOOD_GROUP_NAMES.filter(
 ).map((group) => ({ id: group, label: group }));
 /** A rate-limited search can be retried after this long (the limiter counts per minute). */
 /** Wait for a pause in typing before asking the server: fewer calls, each one on a settled query. */
-const SEARCH_TYPING_DEBOUNCE_MS = 220;
+const SEARCH_TYPING_DEBOUNCE_MS = 400;
 const RATE_LIMIT_RETRY_MS = 10_000;
 /** "Search all Singapore" when the 3 km browse radius is empty: wide enough to cover the island. */
 const WIDE_RADIUS_METERS = 30_000;
@@ -202,13 +206,14 @@ function BrowseListLoadingState({ mode }: { mode: BrowseMode }) {
       style={{ gap: spacing[2] }}
     >
       {Array.from({ length: 6 }, (_, index) => (
-        <SearchResultRowSkeleton key={index} />
+        <SearchResultRowSkeleton key={index} compact={mode === "stalls"} />
       ))}
     </View>
   );
 }
 
 const RawCatalogCard = memo(function RawCatalogCard({
+  fallbackRating,
   index,
   item,
   mode,
@@ -218,6 +223,8 @@ const RawCatalogCard = memo(function RawCatalogCard({
   saved,
   showDistance,
 }: {
+  /** Dish cards only: batched stall rating when the dish itself has no rating yet. */
+  fallbackRating?: string;
   index: number;
   item: BrowseItem;
   mode: BrowseMode;
@@ -262,15 +269,16 @@ const RawCatalogCard = memo(function RawCatalogCard({
           />
         ) : undefined
       }
-      // On a stall card the rating is its top dish's.
+      // On a stall card the rating is its top dish's; on a dish card, fall back to its stall's real rating.
       rating={
         dish
-          ? ratingPillText(dish.rating, dish.reviewCount)
+          ? (ratingPillText(dish.rating, dish.reviewCount) ?? fallbackRating)
           : ratingPillText(stall?.qualityRating, stall?.qualityReviewCount)
       }
       // Approved rows say "Verified"; every other row carries no label.
       verified={item.verificationStatus === "approved"}
-      imageUrl={stall ? stallCardImage(stall) : item.imageUrl}
+      layout={stall ? "list" : "card"}
+      imageUrl={stall ? undefined : item.imageUrl}
       logoUrl={stall?.logoUrl}
       onPress={() => onOpen(item, index)}
       onPressIn={onPressCard ? () => onPressCard(item) : undefined}
@@ -316,7 +324,10 @@ type BrowsePlace = { id: string; name: string };
 function RawCatalogBrowseGrid({
   allowModeSwitch = false,
   countrywide = false,
+  hideReviewsTab = false,
   initialFilter,
+  initialHandoffKey,
+  initialOpenNow = true,
   initialPlace,
   initialSearchQuery = "",
   initialSort,
@@ -325,7 +336,10 @@ function RawCatalogBrowseGrid({
 }: {
   allowModeSwitch?: boolean;
   countrywide?: boolean;
+  hideReviewsTab?: boolean;
   initialFilter?: string;
+  initialHandoffKey?: string;
+  initialOpenNow?: boolean;
   initialPlace?: BrowsePlace;
   initialSearchQuery?: string;
   initialSort?: BrowseSortId;
@@ -344,11 +358,17 @@ function RawCatalogBrowseGrid({
   const allowSearchHistory = useUIStore((state) => state.allowSearchHistory);
   const recordTasteInteraction = useProfileStore((state) => state.recordTasteInteraction);
   const tasteClusters = useProfileStore((state) => state.tasteClusters);
+  const foodHistoryRows = useProfileStore((state) => state.foodHistory);
+  const likedDishSummaries = useProfileStore((state) => state.likedDishSummaries);
+  const reviewedDishIds = useProfileStore((state) => state.profile.reviewedDishIds);
+  const mutedFoodTypes = useFeedFeedbackStore((state) => state.mutedFoodTypes);
+  const usualMealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
   const searchTrustedPalate = useTrustedPalate();
   const toggleFavourite = useProfileStore((state) => state.toggleFavourite);
   const favouriteDishIds = useProfileStore((state) => state.profile.favouriteDishIds);
   const maxDishBudget = useProfileStore((state) => state.profile.maxDishBudget);
   const profileId = useProfileStore((state) => state.profile.id);
+  const preferenceStateV3 = usePreferenceV3Store(selectPreferencesOwnedBy(profileId));
   const browseFilterOptions = useMemo(() => {
     const userBudget = resolveUserQuickBudget(maxDishBudget);
     if (userBudget.filterId === "Under S$6") return RAW_BROWSE_FILTER_OPTIONS;
@@ -388,13 +408,13 @@ function RawCatalogBrowseGrid({
   }, [foodTypeOptions, shownFoodGroups]);
   // "Open now" is read from each stall's hours (the stall page's rule), not sent to the catalog, so
   // it hides stalls after the page loads and never changes which page comes next.
-  const [openNowOnly, setOpenNowOnly] = useState(false);
+  const [openNowOnly, setOpenNowOnly] = useState(initialOpenNow ?? true);
   const openNowVenuesRef = useRef(new Map<string, VenueSummary>());
   const [openNowReads, setOpenNowReads] = useState(0);
   const [openNowFailed, setOpenNowFailed] = useState(false);
   // Pages Open now has fetched by itself for this search while every stall so far was closed.
   const [openNowLookahead, setOpenNowLookahead] = useState({ key: "", pages: 0 });
-  const shownFilterCount = filterCount + (openNowOnly ? 1 : 0);
+  const shownFilterCount = filterCount;
   const [sort, setSort] = useState<BrowseSortId>(initialSort ?? "relevance");
   // "Search all Singapore" applies only to the query, filters and place it was tapped for.
   const [widenedScope, setWidenedScope] = useState<string | null>(null);
@@ -418,8 +438,6 @@ function RawCatalogBrowseGrid({
   const [retryAvailableAt, setRetryAvailableAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const requestVersion = useRef(0);
-  // One scroll can ask for the next page twice before the screen draws again.
-  const pageGateRef = useRef(createPageLoadGate());
   const rawSearchInputRef = useRef<TextInput | null>(null);
   const releaseIdRef = useRef<string | undefined>(undefined);
   const listRef = useRef<FlashListRef<BrowseItem>>(null);
@@ -444,6 +462,15 @@ function RawCatalogBrowseGrid({
   const handleQuery = allowModeSwitch && typedQuery.startsWith("@");
   const segment: SearchSegment = handleQuery ? "people" : reviewSegment ? "reviews" : mode;
   const supplementalSearch = segment === "reviews" || segment === "people";
+  const horizontalChildTouchRef = useRef(false);
+  const lockBackSwipe = allowModeSwitch && segment !== "dishes";
+  useEffect(() => {
+    if (typeof navigation.setOptions !== "function") return;
+    navigation.setOptions({ gestureEnabled: !lockBackSwipe });
+    return () => {
+      navigation.setOptions({ gestureEnabled: true });
+    };
+  }, [lockBackSwipe, navigation]);
   // Filters read out of the typed text ("halal laksa under $5"). A chip the user removed puts its
   // words back into the search text; the removal lasts while those words are still typed.
   const [dismissedParts, setDismissedParts] = useState<readonly string[]>([]);
@@ -526,7 +553,6 @@ function RawCatalogBrowseGrid({
       filterCount === 0 &&
       parsed.parts.length === 0 &&
       !place &&
-      !openNowOnly &&
       !singaporeScope.location &&
       !singaporeScope.unitNumber,
   );
@@ -571,6 +597,9 @@ function RawCatalogBrowseGrid({
   useEffect(() => {
     setSort(initialSort ?? "relevance");
   }, [initialSort]);
+  useEffect(() => {
+    setOpenNowOnly(initialOpenNow ?? true);
+  }, [initialOpenNow]);
 
   // A picked area wins over GPS; without either the default point is used and disclosed below.
   const { coordinate: effectiveCoordinate, isApproximate: isUsingDefaultLocation } =
@@ -667,19 +696,13 @@ function RawCatalogBrowseGrid({
   // diner opened teaches their taste profile), so they never reorder or redraw the list.
   const lateTasteRef = useRef(new Map<string, CatalogRawDishCard>());
   const loadPage = useCallback(
-    async (cursor?: string, append = false, signal?: AbortSignal) => {
+    async (cursor?: string, append = false) => {
       if (!isAuthenticated || supplementalSearch) return;
       // While a new search waits out the typing pause the old list is still on screen: its cursor
       // must not be sent with the new words.
       if (append && loadedKeyRef.current !== requestKey) return;
       const startedAt = Date.now();
       const version = requestVersion.current;
-      if (append) {
-        if (!cursor || !pageGateRef.current.tryStart(version, cursor)) return;
-      } else {
-        pageGateRef.current.reset();
-      }
-      let pageArrived = false;
       if (append) setIsLoadingMore(true);
       else setIsLoading(true);
       setError(null);
@@ -706,23 +729,10 @@ function RawCatalogBrowseGrid({
         // Best match for a diner with a palate is ordered by taste, so it waits for the vectors:
         // the order must not change once shown. Any other list shows without them.
         const ranksByTaste = sort === "relevance" && hasPalateRef.current;
-        const readOptions = signal ? { signal } : {};
-        // A page read moments ago (a press on Home's search, a tab switched back) shows at once.
-        const cached =
-          append || ranksByTaste
-            ? undefined
-            : mode === "dishes"
-              ? service.peekDishes?.(request)
-              : service.peekVenues?.(request);
         const page =
           mode === "dishes"
-            ? (cached ??
-              (await service.listDishes(
-                request,
-                ranksByTaste ? readOptions : { ...readOptions, tasteVectors: "later" },
-              )))
-            : (cached ?? (await service.listVenues(request, readOptions)));
-        pageArrived = true;
+            ? await service.listDishes(request, ranksByTaste ? {} : { tasteVectors: "later" })
+            : await service.listVenues(request);
         if (requestVersion.current !== version) return;
         if (!append) lateTasteRef.current.clear();
         if (mode === "dishes" && !ranksByTaste) {
@@ -769,7 +779,6 @@ function RawCatalogBrowseGrid({
           }
         }
       } catch (loadError) {
-        if (isRequestAbortedError(loadError)) return;
         if (
           requestVersion.current === version &&
           append &&
@@ -830,7 +839,6 @@ function RawCatalogBrowseGrid({
           });
         }
       } finally {
-        if (append && cursor) pageGateRef.current.finish(version, cursor, pageArrived);
         if (requestVersion.current === version) {
           setIsLoading(false);
           setIsLoadingMore(false);
@@ -972,17 +980,13 @@ function RawCatalogBrowseGrid({
       setRetryAvailableAt(null);
       return;
     }
-    const controller = new AbortController();
     const timer = setTimeout(
       () => {
-        void loadPage(undefined, false, controller.signal);
+        void loadPage();
       },
       query && query !== openingQueryRef.current ? SEARCH_TYPING_DEBOUNCE_MS : 0,
     );
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
+    return () => clearTimeout(timer);
   }, [loadPage, query, tooShort]);
 
   // Typing a mall or hawker centre name offers the place itself, so its stalls can be listed
@@ -1272,6 +1276,7 @@ function RawCatalogBrowseGrid({
   const switchMode = useCallback(
     (option: SearchSegment) => {
       if (option === segment || option === "people") return;
+      if (hideReviewsTab && option === "reviews") return;
       if (segment === "people") updateSearchText("");
       setItems([]);
       // The emptied list is not an answer: coming back to a tab reads it again before it can say
@@ -1283,7 +1288,7 @@ function RawCatalogBrowseGrid({
       if (option !== "reviews") setMode(option);
       trackAnalyticsEvent("search_mode_changed", { mode: option });
     },
-    [segment, updateSearchText],
+    [hideReviewsTab, segment, updateSearchText],
   );
 
   const clearFilters = useCallback(() => {
@@ -1486,6 +1491,58 @@ function RawCatalogBrowseGrid({
   // The heart on a dish card: one optimistic toggle in the profile store (a single upsert on the
   // server, which ignores a second tap while the first is pending).
   const savedDishIds = useMemo(() => new Set(favouriteDishIds), [favouriteDishIds]);
+  // Batched stall rating fallback for dishes that have no dish-level rating yet.
+  const venueRatingsRef = useRef(new Map<string, string | undefined>());
+  const venueRatingNumbersRef = useRef(new Map<string, number>());
+  const [venueRatingsVersion, setVenueRatingsVersion] = useState(0);
+  useEffect(() => {
+    if (mode !== "dishes" || items.length === 0) return;
+    const discovery = getHungryService().discovery;
+    if (typeof discovery?.getVenuesByIds !== "function") return;
+    const unreadIds = Array.from(
+      new Set(
+        (items as CatalogRawDishCard[])
+          .filter(
+            (dish) =>
+              Boolean(dish.venueId) &&
+              !ratingPillText(dish.rating, dish.reviewCount) &&
+              !venueRatingsRef.current.has(dish.venueId),
+          )
+          .map((dish) => dish.venueId),
+      ),
+    );
+    if (unreadIds.length === 0) return;
+    let active = true;
+    void discovery
+      .getVenuesByIds(unreadIds)
+      .then((venues) => {
+        if (!active) return;
+        let changed = false;
+        const foundIds = new Set<string>();
+        for (const venue of venues) {
+          foundIds.add(venue.id);
+          const google =
+            venue.googleRating !== undefined && venue.googleRating > 0
+              ? venue.googleRating
+              : undefined;
+          const googlePill = ratingPillText(google, venue.googleReviewCount);
+          const label = googlePill ?? (google !== undefined ? google.toFixed(1) : undefined);
+          const numeric = google;
+          venueRatingsRef.current.set(venue.id, label);
+          if (numeric !== undefined) venueRatingNumbersRef.current.set(venue.id, numeric);
+          if (label !== undefined) changed = true;
+        }
+        for (const id of unreadIds) {
+          if (!foundIds.has(id)) venueRatingsRef.current.set(id, undefined);
+        }
+        if (changed) setVenueRatingsVersion((v) => v + 1);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [items, mode]);
+
   const handleToggleSave = useCallback(
     async (dish: CatalogRawDishCard) => {
       const result = await toggleFavourite(dish, { surface: "search" });
@@ -1510,22 +1567,126 @@ function RawCatalogBrowseGrid({
   );
 
   const renderItem = useCallback(
-    ({ item, index }: { item: BrowseItem; index: number }) => (
-      <View style={{ paddingHorizontal: spacing[4] }}>
-        <RawCatalogCard
-          index={index}
-          item={item}
-          mode={mode}
-          onOpen={handleOpen}
-          onPressCard={handlePressCard}
-          onToggleSave={FEATURE_FLAGS.favouritesEnabled ? handleToggleSave : undefined}
-          saved={savedDishIds.has(item.id)}
-          showDistance={distanceIsReal}
-        />
-      </View>
-    ),
-    [distanceIsReal, handleOpen, handlePressCard, handleToggleSave, mode, savedDishIds, spacing],
+    ({ item, index }: { item: BrowseItem; index: number }) => {
+      const dish = mode === "dishes" ? (item as CatalogRawDishCard) : undefined;
+      return (
+        <View style={{ paddingHorizontal: spacing[4] }}>
+          <RawCatalogCard
+            fallbackRating={dish ? venueRatingsRef.current.get(dish.venueId) : undefined}
+            index={index}
+            item={item}
+            mode={mode}
+            onOpen={handleOpen}
+            onPressCard={handlePressCard}
+            onToggleSave={FEATURE_FLAGS.favouritesEnabled ? handleToggleSave : undefined}
+            saved={savedDishIds.has(item.id)}
+            showDistance={distanceIsReal}
+          />
+        </View>
+      );
+    },
+    [
+      distanceIsReal,
+      handleOpen,
+      handlePressCard,
+      handleToggleSave,
+      mode,
+      savedDishIds,
+      spacing,
+      venueRatingsVersion,
+    ],
   );
+
+  const handoffSeedDishes = useMemo<CatalogRawDishCard[]>(() => {
+    if (!initialHandoffKey) return [];
+    const handoff = getRailHandoff(initialHandoffKey);
+    if (!handoff?.seedBites?.length) return [];
+    const seen = new Set<string>();
+    const out: CatalogRawDishCard[] = [];
+    for (const bite of handoff.seedBites) {
+      if (!bite.dishId || seen.has(bite.dishId)) continue;
+      seen.add(bite.dishId);
+      out.push({
+        id: bite.dishId,
+        venueId: bite.venueId ?? "",
+        buildingId: bite.buildingId ?? "",
+        name: bite.dishName,
+        venueName: bite.venueName,
+        buildingName: bite.buildingName,
+        price: bite.price > 0 ? bite.price : undefined,
+        imageUrl: bite.photoUrl || undefined,
+        distanceMeters: bite.distanceMeters,
+        rating: bite.rating > 0 ? bite.rating : undefined,
+        reviewCount: bite.cravingCount > 0 ? bite.cravingCount : undefined,
+        cuisineTags: bite.cuisineTags ?? [],
+        dietaryFlags: bite.dietaryFlags ?? [],
+        sectionTags: bite.sectionTags ?? [],
+        foodType: bite.foodTypeTag,
+        foodCategory: bite.foodCategory,
+        verificationStatus: "raw",
+        menuRightsStatus: "merchant_owned",
+        mediaRightsStatus: "merchant_owned",
+      });
+    }
+    return out;
+  }, [initialHandoffKey]);
+
+  const userRankingSignals = useMemo(() => {
+    const history = buildFoodHistory(foodHistoryRows);
+    const likedDishIds = new Set<string>([
+      ...history.likedDishIds,
+      ...favouriteDishIds,
+      ...reviewedDishIds,
+    ]);
+    const likedFoodTypes = new Set<string>();
+    const likedCuisines = new Set<string>();
+    for (const summary of Object.values(likedDishSummaries)) {
+      const ft = normalizeFoodType(summary.foodTypeTag);
+      if (ft) likedFoodTypes.add(ft);
+      for (const cuisine of summary.cuisineTags ?? []) {
+        const key = cuisine.trim().toLowerCase();
+        if (key) likedCuisines.add(key);
+      }
+    }
+    const activeMuted = new Set(
+      activeMutedFoodTypes(mutedFoodTypes).map((entry) => entry.foodType),
+    );
+    const hasPersonalization = Boolean(
+      searchTrustedPalate ||
+      hasActivePreferenceSignals(preferenceStateV3) ||
+      favouriteDishIds.length > 0 ||
+      Object.keys(likedDishSummaries).length > 0 ||
+      maxDishBudget !== undefined,
+    );
+    return {
+      dismissedDishIds: history.dismissedDishIds,
+      likedDishIds,
+      likedFoodTypes,
+      likedCuisines,
+      mutedFoodTypes: activeMuted,
+      hasPersonalization,
+    };
+  }, [
+    favouriteDishIds,
+    foodHistoryRows,
+    likedDishSummaries,
+    maxDishBudget,
+    mutedFoodTypes,
+    preferenceStateV3,
+    reviewedDishIds,
+    searchTrustedPalate,
+  ]);
+
+  const mealSlot = useMemo(() => getCurrentMealSlot({ usualMealTimes }), [usualMealTimes]);
+
+  const useHandoffFirstPaint =
+    mode === "dishes" &&
+    !query &&
+    sort === (initialSort ?? "relevance") &&
+    items.length === 0 &&
+    isLoading &&
+    !error &&
+    handoffSeedDishes.length > 0;
 
   const openNowActive = openNowOnly;
   // Hours go stale: re-check every minute while Open now is on.
@@ -1553,45 +1714,58 @@ function RawCatalogBrowseGrid({
         ? mergeStallOutlets(firstLetterItems as CatalogRawVenueCard[])
         : firstLetterItems;
     }
+    if (useHandoffFirstPaint) {
+      return handoffSeedDishes;
+    }
     if (mode === "stalls") {
       return mergeStallOutlets(openItems as CatalogRawVenueCard[]);
     }
     const dishCards = openItems as CatalogRawDishCard[];
-    if (sort !== "relevance" || !isAuthenticated || !searchTrustedPalate || dishCards.length <= 1) {
+    if (
+      sort !== "relevance" ||
+      !isAuthenticated ||
+      dishCards.length <= 1 ||
+      (!searchTrustedPalate && !userRankingSignals.hasPersonalization && Boolean(query))
+    ) {
       return dishCards;
     }
-    const total = dishCards.length;
-    return dishCards
-      .map((card, index) => {
-        const relevanceNorm = 1 - index / Math.max(total - 1, 1);
-        const hasTaste = card.tasteVector && (card.tasteConfidence ?? 0) >= 0.3;
-        const tasteNorm = hasTaste
-          ? multiInterestTasteMatch({
-              baseVector: searchTrustedPalate,
-              clusters: tasteClusters,
-              dishVector: card.tasteVector!,
-            }) / 100
-          : 0.48;
-        const blended = 0.65 * relevanceNorm + 0.35 * tasteNorm;
-        return { card, index, blended };
-      })
-      .sort((a, b) => b.blended - a.blended || a.index - b.index)
-      .map((entry) => entry.card);
+    return rankTopResultsForUser(dishCards, {
+      hasQuery: Boolean(query),
+      trustedPalate: searchTrustedPalate,
+      tasteClusters,
+      preferenceStateV3,
+      dismissedDishIds: userRankingSignals.dismissedDishIds,
+      mutedFoodTypes: userRankingSignals.mutedFoodTypes,
+      likedDishIds: userRankingSignals.likedDishIds,
+      likedFoodTypes: userRankingSignals.likedFoodTypes,
+      likedCuisines: userRankingSignals.likedCuisines,
+      maxDishBudget,
+      mealSlot,
+      venueRatingsById: venueRatingNumbersRef.current,
+    });
   }, [
     firstLetterItems,
+    handoffSeedDishes,
     isAuthenticated,
+    maxDishBudget,
+    mealSlot,
     mode,
     openItems,
+    preferenceStateV3,
+    query,
     searchTrustedPalate,
     showFirstLetter,
     sort,
     tasteClusters,
+    useHandoffFirstPaint,
+    userRankingSignals,
+    venueRatingsVersion,
   ]);
 
   // The cards on screen ask for their own photos first; only the next few rows load ahead.
   const prefetchAhead = usePrefetchAhead(
     rows,
-    (item) => [mode === "dishes" ? item.imageUrl : stallCardImage(item as StallRow)],
+    (item) => [mode === "dishes" ? item.imageUrl : (item as StallRow).logoUrl],
     PHOTO_PREFETCH,
   );
   useEffect(() => {
@@ -1669,13 +1843,16 @@ function RawCatalogBrowseGrid({
   }, [openCountSettled, requestKey]);
   const summary =
     matchCount !== undefined &&
-    (!openNowActive || openCount > 0) &&
+    (!openNowActive || openCount > 0 || matchCount === 0) &&
     !error &&
     loadedKey === requestKey
       ? describeResultsSummary({
           count: matchCount,
           mode,
-          openNow: openNowActive ? { count: openCount, more: Boolean(nextCursor) } : undefined,
+          openNow:
+            openNowActive && matchCount > 0
+              ? { count: openCount, more: Boolean(nextCursor) }
+              : undefined,
           hasQuery: Boolean(query || singaporeScope.unitNumber),
           query: [query, singaporeScope.unitNumber].filter(Boolean).join(" "),
           placeName: place?.name ?? singaporeScope.location?.name,
@@ -1683,7 +1860,19 @@ function RawCatalogBrowseGrid({
           fromCentre: !distanceIsReal,
         })
       : undefined;
-  const orderLabel = effectiveSortLabel(sort, Boolean(query), Boolean(place));
+  const isPersonalizedTopResults =
+    mode === "dishes" &&
+    sort === "relevance" &&
+    isAuthenticated &&
+    (Boolean(query) ||
+      distanceIsReal ||
+      (userRankingSignals.hasPersonalization && rows.length > 0));
+  const orderLabel = effectiveSortLabel(
+    sort,
+    Boolean(query),
+    Boolean(place),
+    isPersonalizedTopResults,
+  );
   const sortLabel = orderLabel === "Nearest" && !distanceIsReal ? "Nearest to centre" : orderLabel;
   const suggestedQuery =
     didYouMean && didYouMean.query === query && filterCount === 0 && parsed.parts.length === 0
@@ -1775,22 +1964,34 @@ function RawCatalogBrowseGrid({
     <View style={{ gap: spacing[3], paddingHorizontal: spacing[4], paddingBottom: spacing[2] }}>
       {/* Hidden under Open now: its dishes are not checked against the stalls' hours. */}
       {tasteSearch.length >= 3 && !openNowActive ? (
-        <MoreLikeThisRail
-          title="Closest to your taste"
-          subtitle={`"${query}" dishes ranked by what you like`}
-          items={tasteSearch}
-          mode="dish"
-          venueNameOf={(dish) => dish.venueName}
-          testID="search-taste-rail"
-          onOpen={(dish, position) => {
-            trackAnalyticsEvent("taste_search_opened", { dish_id: dish.id, position });
-            navigation.navigate("DishDetail", {
-              dishId: dish.id,
-              source: "search_taste",
-              prefill: dishPrefillFrom(dish),
-            });
+        <View
+          onTouchStart={() => {
+            horizontalChildTouchRef.current = true;
           }}
-        />
+          onTouchEnd={() => {
+            horizontalChildTouchRef.current = false;
+          }}
+          onTouchCancel={() => {
+            horizontalChildTouchRef.current = false;
+          }}
+        >
+          <MoreLikeThisRail
+            title="Closest to your taste"
+            subtitle={`"${query}" dishes ranked by what you like`}
+            items={tasteSearch}
+            mode="dish"
+            venueNameOf={(dish) => dish.venueName}
+            testID="search-taste-rail"
+            onOpen={(dish, position) => {
+              trackAnalyticsEvent("taste_search_opened", { dish_id: dish.id, position });
+              navigation.navigate("DishDetail", {
+                dishId: dish.id,
+                source: "search_taste",
+                prefill: dishPrefillFrom(dish),
+              });
+            }}
+          />
+        </View>
       ) : null}
       {place ? (
         <Chip
@@ -1843,7 +2044,6 @@ function RawCatalogBrowseGrid({
         query={query}
         enabled={
           isAuthenticated &&
-          query.trim().startsWith("@") &&
           FEATURE_FLAGS.followConnectionsEnabled &&
           FEATURE_FLAGS.foodPortfolioEnabled
         }
@@ -1862,7 +2062,16 @@ function RawCatalogBrowseGrid({
         horizontal
         testID="search-results-filter-rail"
         showsHorizontalScrollIndicator={false}
-        style={{ marginHorizontal: -spacing[4], marginTop: spacing[1] }}
+        onTouchStart={() => {
+          horizontalChildTouchRef.current = true;
+        }}
+        onTouchEnd={() => {
+          horizontalChildTouchRef.current = false;
+        }}
+        onTouchCancel={() => {
+          horizontalChildTouchRef.current = false;
+        }}
+        style={{ marginHorizontal: -spacing[4], marginTop: spacing[1], marginVertical: -5 }}
         contentContainerStyle={{
           alignItems: "center",
           gap: spacing[2],
@@ -1975,6 +2184,16 @@ function RawCatalogBrowseGrid({
     </View>
   );
 
+  const visibleModeTabs = useMemo(
+    () =>
+      MODE_TABS.filter((tab) => {
+        if (!handleQuery && tab.value === "people") return false;
+        if (hideReviewsTab && tab.value === "reviews") return false;
+        return true;
+      }),
+    [handleQuery, hideReviewsTab],
+  );
+
   return (
     <Screen scroll={false} fullWidth style={{ backgroundColor: palette.bg }}>
       <View style={{ flex: 1, backgroundColor: palette.bg }}>
@@ -1996,40 +2215,13 @@ function RawCatalogBrowseGrid({
               onPress={handleBack}
               icon={<AppSymbol name="back" color={palette.text} size={22} />}
             />
-            <View
-              style={{
-                flex: 1,
-                flexDirection: "row",
-                alignItems: "center",
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-                borderRadius: 18,
-                borderWidth: 1,
-                minHeight: 48,
-                minWidth: 0,
-                overflow: "hidden",
-              }}
-            >
+            <View style={{ flex: 1, justifyContent: "center" }}>
               <TextInput
                 ref={rawSearchInputRef}
                 accessibilityLabel={`Search ${segment}`}
                 autoCorrect={false}
                 maxLength={CATALOG_QUERY_MAX_CHARS}
-                multiline
-                scrollEnabled={false}
-                onChangeText={(next) => {
-                  if (next.includes("\n")) {
-                    const cleaned = next.replace(/\n+/g, " ");
-                    updateSearchText(cleaned);
-                    recordCommittedQuery(cleaned, {
-                      recordTaste: true,
-                      remember: true,
-                      source: "results",
-                    });
-                    return;
-                  }
-                  updateSearchText(next);
-                }}
+                onChangeText={updateSearchText}
                 onSubmitEditing={() =>
                   recordCommittedQuery(searchText, {
                     recordTaste: true,
@@ -2050,12 +2242,15 @@ function RawCatalogBrowseGrid({
                 style={[
                   browseStyles.textInput,
                   {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                    borderRadius: radii.lg,
+                    borderWidth: 1,
                     color: palette.text,
-                    flex: 1,
-                    minHeight: 36,
-                    minWidth: 0,
+                    // minHeight, not height: the text must be able to grow with the system font size.
+                    minHeight: 48,
                     paddingLeft: spacing[3],
-                    paddingRight: searchText ? spacing[1] : spacing[3],
+                    paddingRight: searchText ? 48 : spacing[3],
                     paddingVertical: spacing[2],
                   },
                 ]}
@@ -2156,248 +2351,251 @@ function RawCatalogBrowseGrid({
           <UnderlineTabs
             accessibilityLabel="Search results"
             fill
-            tabs={handleQuery ? MODE_TABS : MODE_TABS.filter((tab) => tab.value !== "people")}
+            tabs={visibleModeTabs}
             value={segment}
             onChange={switchMode}
             style={{ marginHorizontal: spacing[4] }}
           />
         ) : null}
-        {(() => {
-          const visibleTabValues = (
-            handleQuery ? MODE_TABS : MODE_TABS.filter((tab) => tab.value !== "people")
-          ).map((tab) => tab.value);
-          const tabIndex = visibleTabValues.indexOf(segment);
-          const swipeNextTab =
-            allowModeSwitch && tabIndex >= 0 && tabIndex < visibleTabValues.length - 1
-              ? () => switchMode(visibleTabValues[tabIndex + 1]!)
-              : undefined;
-          const swipePrevTab =
-            allowModeSwitch && tabIndex > 0
-              ? () => switchMode(visibleTabValues[tabIndex - 1]!)
-              : undefined;
-          return (
-            /* Sideways swipes inside the page cycle Dishes / Stalls / Reviews (and People).
-               Left screen edge stays untouched for the system's back swipe. */
-            <SwipeSections
-              style={{ opacity: isRefreshing && !supplementalSearch ? 0.45 : 1 }}
-              onSwipeLeft={swipeNextTab}
-              onSwipeRight={swipePrevTab}
-            >
-              {supplementalSearch ? (
-                <SearchSupplementalResults
-                  key={`${segment}:${typedQuery}`}
-                  segment={segment}
-                  query={typedQuery}
-                  onOpenReview={(reviewId) => navigation.navigate("ReviewDetail", { reviewId })}
-                  onOpenPerson={(person) =>
-                    navigation.navigate("UserProfile", {
-                      authorId: person.id,
-                      authorName: person.displayName,
-                      authorAvatarUrl: person.avatarUrl ?? undefined,
-                    })
+        {/* A swipe sideways over the content switches Dishes / Stalls (/ Reviews when shown).
+            On Stalls and Reviews, native back-swipe is disabled so swiping right moves back a tab. */}
+        <SwipeSections
+          capture
+          allowLeftEdgeSwipe={allowModeSwitch && segment !== "dishes"}
+          allowRightEdgeSwipe={allowModeSwitch}
+          shouldIgnoreCapture={() => horizontalChildTouchRef.current}
+          onTouchBeginCapture={() => {
+            horizontalChildTouchRef.current = false;
+          }}
+          style={{ opacity: !supplementalSearch && isRefreshing ? 0.45 : 1 }}
+          onSwipeLeft={
+            allowModeSwitch && segment === "dishes"
+              ? () => switchMode("stalls")
+              : allowModeSwitch && !hideReviewsTab && !handleQuery && segment === "stalls"
+                ? () => switchMode("reviews")
+                : undefined
+          }
+          onSwipeRight={
+            allowModeSwitch && !hideReviewsTab && !handleQuery && segment === "reviews"
+              ? () => switchMode("stalls")
+              : allowModeSwitch && segment === "stalls"
+                ? () => switchMode("dishes")
+                : undefined
+          }
+        >
+          {supplementalSearch ? (
+            <SearchSupplementalResults
+              key={`${segment}:${typedQuery}`}
+              segment={segment}
+              query={typedQuery}
+              onOpenReview={(reviewId) => navigation.navigate("ReviewDetail", { reviewId })}
+              onOpenPerson={(person) =>
+                navigation.navigate("UserProfile", {
+                  authorId: person.id,
+                  authorName: person.displayName,
+                  authorAvatarUrl: person.avatarUrl ?? undefined,
+                })
+              }
+              onSuccessfulQuery={rememberSuccessfulQuery}
+            />
+          ) : (
+            <>
+              <FlashList
+                ref={listRef}
+                data={rows}
+                keyExtractor={(item) => item.id}
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                ItemSeparatorComponent={ResultGap}
+                scrollEventThrottle={250}
+                onScroll={(event) => {
+                  if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
+                  if (nothingOpenYet) return;
+                  const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+                  if (
+                    layoutMeasurement.height > 0 &&
+                    contentSize.height - (contentOffset.y + layoutMeasurement.height) <
+                      layoutMeasurement.height * 3
+                  ) {
+                    void loadPage(nextCursor, true);
                   }
-                  onSuccessfulQuery={rememberSuccessfulQuery}
-                />
-              ) : (
-                <>
-                  <FlashList
-                    ref={listRef}
-                    data={rows}
-                    keyExtractor={(item) => item.id}
-                    keyboardDismissMode="on-drag"
-                    keyboardShouldPersistTaps="handled"
-                    ItemSeparatorComponent={ResultGap}
-                    scrollEventThrottle={250}
-                    onScroll={(event) => {
-                      if (!nextCursor || isLoadingMore || isLoading || loadMoreFailed) return;
-                      if (nothingOpenYet) return;
-                      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-                      if (
-                        layoutMeasurement.height > 0 &&
-                        contentSize.height - (contentOffset.y + layoutMeasurement.height) <
-                          layoutMeasurement.height * 3
-                      ) {
-                        void loadPage(nextCursor, true);
-                      }
-                    }}
-                    onEndReached={() => {
-                      if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
-                        // With nothing open yet the look ahead above decides, so its limit holds.
-                        if (!nothingOpenYet) void loadPage(nextCursor, true);
-                      }
-                    }}
-                    onEndReachedThreshold={1.5}
-                    renderItem={renderItem}
-                    onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
-                    viewabilityConfig={prefetchAhead.viewabilityConfig}
-                    ListHeaderComponent={listHeader}
-                    ListEmptyComponent={
-                      <View style={{ paddingHorizontal: spacing[4] }}>
-                        {!isAuthenticated ? (
-                          // A signed-out grid (after a session expiry and a back swipe) loads nothing.
-                          <EmptyState
-                            title="Sign in to search"
-                            body="Sign in again to search dishes and stalls."
-                            ctaLabel="Sign in"
-                            onPress={() => navigation.navigate("AuthStack", { screen: "Login" })}
-                          />
-                        ) : showLoadingGrid ? (
-                          <BrowseListLoadingState mode={mode} />
-                        ) : /* Nothing was searched, so there is no result to report: the hint above says why. */
-                        showTooShortHint ? null : error && retryAvailableAt !== null ? (
-                          // The limiter said slow down: a connection check would not help, and Retry waits.
-                          <View style={{ gap: spacing[2] }}>
-                            <EmptyState
-                              kind="error"
-                              title="Too many searches"
-                              body="You're searching faster than we can keep up. Wait a few seconds, then try again."
-                            />
-                            <View style={{ alignItems: "center" }}>
-                              <Button
-                                label={
-                                  now >= retryAvailableAt
-                                    ? "Try again"
-                                    : `Try again in ${Math.ceil((retryAvailableAt - now) / 1_000)}s`
-                                }
-                                disabled={now < retryAvailableAt}
-                                onPress={() => void loadPage()}
-                              />
-                            </View>
-                          </View>
-                        ) : isCheckingOpenNow ? (
-                          <View
-                            accessibilityLiveRegion="polite"
-                            style={{ alignItems: "center", padding: spacing[4] }}
-                          >
-                            <AppText tone="secondary">Checking which stalls are open</AppText>
-                          </View>
-                        ) : nothingOpenYet && nextCursor ? (
-                          // A few pages in and all closed: stop, say so, and let the diner go on.
-                          <View style={{ gap: spacing[2] }}>
-                            <EmptyState
-                              title="Nothing open so far"
-                              body="The closest matches are closed or have no confirmed hours."
-                              ctaLabel="Show closed stalls too"
-                              onPress={handleToggleOpenNow}
-                            />
-                            {loadMoreFailed ? null : (
-                              <View style={{ alignItems: "center" }}>
-                                <Button
-                                  label="Check more stalls"
-                                  variant="secondary"
-                                  fullWidth={false}
-                                  onPress={() => setOpenNowLookahead({ key: requestKey, pages: 0 })}
-                                />
-                              </View>
-                            )}
-                          </View>
-                        ) : nothingOpenYet ? (
-                          // Every stall found is closed (hours read), which is not "no matches".
-                          <EmptyState
-                            title="Nothing open right now"
-                            body="The stalls matching this search are closed or have no confirmed hours."
-                            ctaLabel="Show closed stalls too"
-                            onPress={handleToggleOpenNow}
-                          />
-                        ) : error ? (
-                          <EmptyState
-                            kind="error"
-                            title="Catalog unavailable"
-                            body="We couldn't load the catalog. Check your connection and try again."
-                            errorMessage={error}
-                            ctaLabel="Retry"
+                }}
+                onEndReached={() => {
+                  if (nextCursor && !isLoadingMore && !isLoading && !loadMoreFailed) {
+                    // With nothing open yet the look ahead above decides, so its limit holds.
+                    if (!nothingOpenYet) void loadPage(nextCursor, true);
+                  }
+                }}
+                onEndReachedThreshold={1.5}
+                renderItem={renderItem}
+                onViewableItemsChanged={prefetchAhead.onViewableItemsChanged}
+                viewabilityConfig={prefetchAhead.viewabilityConfig}
+                ListHeaderComponent={listHeader}
+                ListEmptyComponent={
+                  <View style={{ paddingHorizontal: spacing[4] }}>
+                    {!isAuthenticated ? (
+                      // A signed-out grid (after a session expiry and a back swipe) loads nothing.
+                      <EmptyState
+                        title="Sign in to search"
+                        body="Sign in again to search dishes and stalls."
+                        ctaLabel="Sign in"
+                        onPress={() => navigation.navigate("AuthStack", { screen: "Login" })}
+                      />
+                    ) : showLoadingGrid ? (
+                      <BrowseListLoadingState mode={mode} />
+                    ) : /* Nothing was searched, so there is no result to report: the hint above says why. */
+                    showTooShortHint ? null : error && retryAvailableAt !== null ? (
+                      // The limiter said slow down: a connection check would not help, and Retry waits.
+                      <View style={{ gap: spacing[2] }}>
+                        <EmptyState
+                          kind="error"
+                          title="Too many searches"
+                          body="You're searching faster than we can keep up. Wait a few seconds, then try again."
+                        />
+                        <View style={{ alignItems: "center" }}>
+                          <Button
+                            label={
+                              now >= retryAvailableAt
+                                ? "Try again"
+                                : `Try again in ${Math.ceil((retryAvailableAt - now) / 1_000)}s`
+                            }
+                            disabled={now < retryAvailableAt}
                             onPress={() => void loadPage()}
                           />
-                        ) : (
-                          <SearchEmptyState
-                            body={
-                              filterCount || parsed.parts.length
-                                ? "Try removing a filter or searching for something else."
-                                : "Try another search."
-                            }
-                            query={typedQuery}
-                            onNearest={
-                              typedQuery
-                                ? () => {
-                                    setSort("nearby");
-                                    updateSearchText(singaporeScope.location?.name ?? "");
-                                  }
-                                : undefined
-                            }
-                            onAddDish={
-                              typedQuery
-                                ? () => navigation.navigate("ReviewStack", { screen: "ReviewMain" })
-                                : undefined
-                            }
-                            suggestedQuery={suggestedQuery}
-                            otherMode={
-                              otherModeCount &&
-                              otherModeCount.mode === otherMode &&
-                              otherModeCount.key === requestKey &&
-                              otherModeCount.count > 0
-                                ? { mode: otherMode, count: otherModeCount.count }
-                                : undefined
-                            }
-                            onSwitchMode={() => switchMode(otherMode)}
-                            onClearFilters={shownFilterCount ? clearFilters : undefined}
-                            onWiden={radiusInPlay ? () => setWidenedScope(widenScope) : undefined}
-                            popular={foodTypeOptions.filter(
-                              (label) => label.toLowerCase() !== query.toLowerCase(),
-                            )}
-                            onSearch={(text) => {
-                              updateSearchText(text);
-                              recordCommittedQuery(text, {
-                                recordTaste: true,
-                                remember: true,
-                                source: "results",
-                              });
-                            }}
-                          />
-                        )}
+                        </View>
                       </View>
-                    }
-                    ListFooterComponent={
-                      <View style={{ paddingBottom: insets.bottom + spacing[6] }}>
-                        {isLoadingMore ? (
-                          <View style={{ paddingVertical: spacing[4] }}>
-                            <ActivityIndicator color={palette.orange} />
-                          </View>
-                        ) : loadMoreFailed && nextCursor ? (
-                          <View
-                            style={{
-                              alignItems: "center",
-                              gap: spacing[2],
-                              paddingVertical: spacing[4],
-                            }}
-                          >
-                            <AppText tone="secondary">{"Couldn't load more."}</AppText>
+                    ) : isCheckingOpenNow ? (
+                      <View
+                        accessibilityLiveRegion="polite"
+                        style={{ alignItems: "center", padding: spacing[4] }}
+                      >
+                        <AppText tone="secondary">Checking which stalls are open</AppText>
+                      </View>
+                    ) : nothingOpenYet && nextCursor ? (
+                      // A few pages in and all closed: stop, say so, and let the diner go on.
+                      <View style={{ gap: spacing[2] }}>
+                        <EmptyState
+                          title="Nothing open so far"
+                          body="The closest matches are closed or have no confirmed hours."
+                          ctaLabel="Show closed stalls too"
+                          onPress={handleToggleOpenNow}
+                        />
+                        {loadMoreFailed ? null : (
+                          <View style={{ alignItems: "center" }}>
                             <Button
-                              label="Retry"
+                              label="Check more stalls"
                               variant="secondary"
-                              onPress={() => void loadPage(nextCursor, true)}
+                              fullWidth={false}
+                              onPress={() => setOpenNowLookahead({ key: requestKey, pages: 0 })}
                             />
                           </View>
-                        ) : !nextCursor && !isLoading && rows.length > 0 && !showFirstLetter ? (
-                          <FeedbackThumbs promptId="search_results" />
-                        ) : null}
+                        )}
                       </View>
-                    }
-                  />
-                  {isRefreshing && !supplementalSearch ? (
-                    <View
-                      accessibilityLabel="Updating results"
-                      accessibilityRole="progressbar"
-                      pointerEvents="none"
-                      style={browseStyles.refreshIndicator}
-                    >
-                      <ActivityIndicator color={palette.orange} />
-                    </View>
-                  ) : null}
-                </>
-              )}
-            </SwipeSections>
-          );
-        })()}
+                    ) : nothingOpenYet ? (
+                      // Every stall found is closed (hours read), which is not "no matches".
+                      <EmptyState
+                        title="Nothing open right now"
+                        body="The stalls matching this search are closed or have no confirmed hours."
+                        ctaLabel="Show closed stalls too"
+                        onPress={handleToggleOpenNow}
+                      />
+                    ) : error ? (
+                      <EmptyState
+                        kind="error"
+                        title="Catalog unavailable"
+                        body="We couldn't load the catalog. Check your connection and try again."
+                        errorMessage={error}
+                        ctaLabel="Retry"
+                        onPress={() => void loadPage()}
+                      />
+                    ) : (
+                      <SearchEmptyState
+                        body={
+                          filterCount || parsed.parts.length
+                            ? "Try removing a filter or searching for something else."
+                            : "Try another search."
+                        }
+                        query={typedQuery}
+                        onNearest={
+                          typedQuery
+                            ? () => {
+                                setSort("nearby");
+                                updateSearchText(singaporeScope.location?.name ?? "");
+                              }
+                            : undefined
+                        }
+                        onAddDish={
+                          typedQuery
+                            ? () => navigation.navigate("ReviewStack", { screen: "ReviewMain" })
+                            : undefined
+                        }
+                        suggestedQuery={suggestedQuery}
+                        otherMode={
+                          otherModeCount &&
+                          otherModeCount.mode === otherMode &&
+                          otherModeCount.key === requestKey &&
+                          otherModeCount.count > 0
+                            ? { mode: otherMode, count: otherModeCount.count }
+                            : undefined
+                        }
+                        onSwitchMode={() => switchMode(otherMode)}
+                        onClearFilters={shownFilterCount ? clearFilters : undefined}
+                        onWiden={radiusInPlay ? () => setWidenedScope(widenScope) : undefined}
+                        popular={foodTypeOptions.filter(
+                          (label) => label.toLowerCase() !== query.toLowerCase(),
+                        )}
+                        onSearch={(text) => {
+                          updateSearchText(text);
+                          recordCommittedQuery(text, {
+                            recordTaste: true,
+                            remember: true,
+                            source: "results",
+                          });
+                        }}
+                      />
+                    )}
+                  </View>
+                }
+                ListFooterComponent={
+                  <View style={{ paddingBottom: insets.bottom + spacing[6] }}>
+                    {isLoadingMore ? (
+                      <View style={{ paddingVertical: spacing[4] }}>
+                        <ActivityIndicator color={palette.orange} />
+                      </View>
+                    ) : loadMoreFailed && nextCursor ? (
+                      <View
+                        style={{
+                          alignItems: "center",
+                          gap: spacing[2],
+                          paddingVertical: spacing[4],
+                        }}
+                      >
+                        <AppText tone="secondary">{"Couldn't load more."}</AppText>
+                        <Button
+                          label="Retry"
+                          variant="secondary"
+                          onPress={() => void loadPage(nextCursor, true)}
+                        />
+                      </View>
+                    ) : !nextCursor && !isLoading && rows.length > 0 && !showFirstLetter ? (
+                      <FeedbackThumbs promptId="search_results" />
+                    ) : null}
+                  </View>
+                }
+              />
+              {isRefreshing ? (
+                <View
+                  accessibilityLabel="Updating results"
+                  accessibilityRole="progressbar"
+                  pointerEvents="none"
+                  style={browseStyles.refreshIndicator}
+                >
+                  <ActivityIndicator color={palette.orange} />
+                </View>
+              ) : null}
+            </>
+          )}
+        </SwipeSections>
       </View>
       <BottomSheet ref={filterSheetRef} accessibilityLabel="Filters and sort" snapPoints={["85%"]}>
         <BottomSheetScrollView
@@ -2492,6 +2690,9 @@ const browseStyles = StyleSheet.create({
     alignItems: "center",
     height: 44,
     justifyContent: "center",
+    position: "absolute",
+    right: 2,
+    top: 2,
     width: 44,
   },
   refreshIndicator: {
@@ -2523,8 +2724,11 @@ export function SearchResultsScreen() {
     <RawCatalogBrowseGrid
       allowModeSwitch
       countrywide={route.params?.countrywide}
+      hideReviewsTab={route.params?.hideReviewsTab}
       mode={route.params?.browseMode ?? "dishes"}
       initialFilter={route.params?.initialFilter ?? route.params?.foodTypeTag}
+      initialHandoffKey={route.params?.handoffKey}
+      initialOpenNow={route.params?.initialOpenNow}
       initialPlace={
         route.params?.placeId
           ? { id: route.params.placeId, name: route.params.placeName ?? "this place" }

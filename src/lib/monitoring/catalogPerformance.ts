@@ -68,7 +68,15 @@ function record(
 
 export function recordCatalogPaint(
   surface: Surface,
-  milestone: "actionable" | "menu" | "image",
+  milestone:
+    | "actionable"
+    | "menu"
+    | "image"
+    | "featured_hero_visible"
+    | "top_picks_cached_visible"
+    | "top_picks_fresh_visible"
+    | "top_picks_refresh_ack"
+    | "top_picks_refresh_visible",
   startedAt: number,
   outcome: Outcome = "success",
   origin: TimingOrigin = "mount",

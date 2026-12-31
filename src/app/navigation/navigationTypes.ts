@@ -229,6 +229,12 @@ export type RootStackParamList = {
         /** One chip or several, comma separated: "Halal", "Halal,Rice" or "Under S$6". */
         initialFilter?: string;
         initialSort?: "relevance" | "nearby" | "quality" | "price";
+        /** Optional rail handoff key from Home's "Dishes near you" for instant card-style first paint. */
+        handoffKey?: string;
+        /** Hides the Reviews tab and swipe-to-reviews when opened from Home collections. */
+        hideReviewsTab?: boolean;
+        /** Starts with the Open now filter enabled (e.g. Late night / Supper collections). */
+        initialOpenNow?: boolean;
         /** Where the search came from; Discover chips already logged their own signal. */
         source?:
           | "discover_chip"

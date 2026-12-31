@@ -51,7 +51,8 @@ type RailState = {
   cursor?: string;
   pendingDivider?: { key: string; label: string; dividerKind: "ring" | "continuation" };
   done: boolean;
-  /** When the last page could not be read; `retry` asks for it again. */
+  /** The last page could not be read; `retry` asks for it again. */
+  failed?: boolean;
   lastErrorAt?: number;
 };
 
@@ -235,7 +236,7 @@ export function useEndlessDishRail(
         const now = Date.now();
         setState((latest) =>
           latest?.key === key
-            ? { ...latest, lastErrorAt: now }
+            ? { ...latest, done: true, failed: true, lastErrorAt: now }
             : {
                 key,
                 bites: [],
@@ -243,7 +244,9 @@ export function useEndlessDishRail(
                 entries: [],
                 ringIndex: 0,
                 inContinuation: false,
-                done: false,
+
+                done: true,
+                failed: true,
                 lastErrorAt: now,
               },
         );
@@ -259,8 +262,8 @@ export function useEndlessDishRail(
   /** Reads the page that failed once more, only when the diner asks for it. */
   const retry = useCallback(() => {
     const prior = stateRef.current;
-    if (prior?.lastErrorAt === undefined || prior.key !== key) return;
-    const reopened = { ...prior, lastErrorAt: undefined };
+    if (!prior?.failed || prior.key !== key) return;
+    const reopened = { ...prior, done: false, failed: false, lastErrorAt: undefined };
     stateRef.current = reopened;
     setState(reopened);
     loadMore();
@@ -280,17 +283,15 @@ export function useEndlessDishRail(
     return rings[Math.min(activeState?.ringIndex ?? 0, rings.length - 1)];
   })();
 
-  const hasFailed = activeState?.lastErrorAt !== undefined;
-
   return {
+    hasFailed: Boolean(activeState?.failed),
+    retry,
     bites,
     pages,
     entries,
     loadMore,
     isLoadingMore,
     hasMore,
-    hasFailed,
-    retry,
     currentRadiusMeters,
     inContinuation: activeState?.inContinuation ?? false,
   };

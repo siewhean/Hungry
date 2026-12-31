@@ -1,17 +1,44 @@
 import { useCallback, useEffect, useState } from "react";
 
-import {
-  storeTopPicks,
-  TOP_PICKS_CACHE_TTL_MS,
-  topPicksCache,
-  topPicksRequestKey,
-} from "@/features/discover/topPicksNearbyCache";
 import type { MealSlot } from "@/features/discover/mealTime";
 import { catalogReadOutcome, catalogRequestScope } from "@/lib/services/catalogReads";
+import type { PickRead } from "@/lib/monitoring/homePickTiming";
 import { reportError } from "@/lib/monitoring/reportError";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import type { DiscoveryLocationFeed } from "@/lib/services/types";
 import type { Coordinate, DietaryFlag } from "@/types/domain";
+
+const TOP_PICKS_CACHE_TTL_MS = 60_000;
+/** Quantize GPS to ~25 m steps (0.00022 deg) so minor jitter does not spam the RPC. */
+const TOP_PICKS_COORD_STEP = 4000;
+
+type CachedTopPicks = {
+  feed: DiscoveryLocationFeed;
+  expiresAt: number;
+};
+
+const topPicksCache = new Map<string, CachedTopPicks>();
+
+export function clearTopPicksNearbyCache(): void {
+  topPicksCache.clear();
+}
+
+export function topPicksRequestKey(params: {
+  gps: Coordinate;
+  slot: MealSlot;
+  dietaryFlags: readonly DietaryFlag[];
+  maxPrice?: number;
+}): string {
+  const lat = Math.round(params.gps.latitude * TOP_PICKS_COORD_STEP) / TOP_PICKS_COORD_STEP;
+  const lng = Math.round(params.gps.longitude * TOP_PICKS_COORD_STEP) / TOP_PICKS_COORD_STEP;
+  return JSON.stringify([
+    lat,
+    lng,
+    params.slot,
+    [...params.dietaryFlags].sort(),
+    params.maxPrice ?? null,
+  ]);
+}
 
 export function useTopPicksNearby({
   enabled,
@@ -45,6 +72,7 @@ export function useTopPicksNearby({
   const [state, setState] = useState<{
     key: string;
     version: number;
+    timing?: PickRead;
     expiresAt?: number;
     feed?: DiscoveryLocationFeed;
     blocked?: boolean;
@@ -78,7 +106,12 @@ export function useTopPicksNearby({
         if (!active) return;
         if (feed && !feed.needsEnrichment && !feed.isFallback) {
           const expiresAt = result?.expiresAt ?? Date.now() + TOP_PICKS_CACHE_TTL_MS;
-          storeTopPicks(key, { feed, expiresAt });
+          topPicksCache.delete(key);
+          if (topPicksCache.size >= 12) {
+            const oldest = topPicksCache.keys().next().value;
+            if (oldest !== undefined) topPicksCache.delete(oldest);
+          }
+          topPicksCache.set(key, { feed, expiresAt });
           // Revalidate before expiry so a healthy read never unmounts the card.
           // If that request stalls, stop showing expired evidence at the deadline.
           clearTimeout(expire);
@@ -87,7 +120,13 @@ export function useTopPicksNearby({
           expire = setTimeout(() => {
             if (active) setState(null);
           }, remaining);
-          setState({ key, version, feed, expiresAt });
+          setState({
+            key,
+            version,
+            feed,
+            expiresAt,
+            timing: { readyAt: Date.now(), fromCache: Boolean(result) },
+          });
           return;
         }
         clearTimeout(expire);
@@ -117,6 +156,7 @@ export function useTopPicksNearby({
       : null;
   return {
     feed: current?.feed,
+    timing: current?.timing,
     loading: Boolean(key && !current),
     blocked: current?.blocked,
     reload,
