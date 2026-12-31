@@ -324,6 +324,7 @@ export const useLocationStore = create<LocationState>()(
                 permission: "granted",
                 manualLocation: undefined,
                 manualPlaceName: undefined,
+                manualPlaceId: undefined,
                 manualCoordinate: undefined,
                 gpsBadgeState: "live",
               });
