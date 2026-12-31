@@ -1,6 +1,6 @@
 -- Hungry halal check, version 2 (prepared Dec 31 2026, NOT run; corrected after the 13:51 SGT trial: a dish
--- already labelled "no" always stays "no", and tagged outlets of chains with 10 or more MUIS outlets keep
--- their tag when their postal code isn't matched). Uses the combined MUIS list of Dec 21 2026
+-- already labelled "no" always stays "no", and outlets of big MUIS chains at an unmatched postal code are
+-- certified only through a clear one to one pairing in their postal sector; see the chain rule below). Uses the combined MUIS list of Dec 21 2026
 -- (muis_data_20261221_union.sql, 4,372 places, in this folder; run psql from this folder or with -f so \ir finds it).
 -- Certified stall: a MUIS place at the same postal code with a strong name match (Dec 16 rules), or a known
 --   other spelling at the same postal code (KFC, Popeyes, Eighteen Chefs = E18HTEENCHEFS, West Coz = WESTCO'Z CAFE).
@@ -66,26 +66,41 @@ select p.venue_id from pairs p join alias a
   on (p.vn = a.vn or p.vn like a.vn || ' %') and (p.mn = a.mn or p.mn like a.mn || ' %');
 create index on certified (venue_id);
 
--- chains that MUIS lists at 10 or more outlets. A Hungry outlet of such a chain that is tagged halal but
--- not found on the MUIS list at its own postal code keeps its tag and is listed for a check, because the
--- usual cause is a postal code that differs between the two lists (trial of Dec 31: McDonald's 10, Subway 11).
--- This rule never adds a tag.
+-- chains that MUIS lists at 10 or more outlets. A Hungry outlet of such a chain whose postal code is not
+-- on the MUIS list is certified only through a clear one to one pairing: in its postal sector (first two
+-- digits) the chain has exactly one MUIS outlet that no Hungry outlet of the chain sits at, and exactly
+-- one Hungry outlet of the chain that isn't matched. Any other unmatched chain outlet is not certified,
+-- because a missing tag is safer than a wrong one. Every pairing is printed for a spot check.
 create temp table chain on commit drop as
 select n as mn, count(*) as outlets from muis
 where n !~ '^(ready to eat corner|halal section|kiosk|canteen|staff canteen|cafeteria|western food|chicken rice|indian muslim food|nasi padang|malay food|indian food)$'
 group by n having count(*) >= 10;
 
-create temp table chain_kept on commit drop as
-select distinct v.id as venue_id, c.mn from vnorm v join chain c
+create temp table chain_outlet on commit drop as
+select distinct v.id as venue_id, v.postal, c.mn from vnorm v join chain c
   on least(length(v.n), length(c.mn)) >= 5
- and (v.n = c.mn or v.n like c.mn || ' %' or c.mn like v.n || ' %')
-where v.tagged and v.id not in (select venue_id from certified);
+ and (v.n = c.mn or v.n like c.mn || ' %' or c.mn like v.n || ' %');
+
+create temp table chain_free_muis on commit drop as
+select m.n as mn, m.postal from muis m join chain c on c.mn = m.n
+where not exists (select 1 from chain_outlet o where o.mn = m.n and o.postal = m.postal);
+
+create temp table chain_unmatched on commit drop as
+select o.* from chain_outlet o
+where o.venue_id not in (select venue_id from certified)
+  and not exists (select 1 from muis m where m.n = o.mn and m.postal = o.postal);
+
+create temp table chain_paired on commit drop as
+select u.venue_id, u.mn, u.postal as hungry_postal, f.postal as muis_postal
+from chain_unmatched u join chain_free_muis f on f.mn = u.mn and left(f.postal, 2) = left(u.postal, 2)
+where (select count(*) from chain_free_muis f2 where f2.mn = u.mn and left(f2.postal, 2) = left(u.postal, 2)) = 1
+  and (select count(*) from chain_unmatched u2 where u2.mn = u.mn and left(u2.postal, 2) = left(u.postal, 2)) = 1;
+
+insert into certified select venue_id from chain_paired where venue_id not in (select venue_id from certified);
 
 create temp table unclear on commit drop as
 select distinct p.venue_id from pairs p join vnorm v on v.id = p.venue_id
-where v.tagged and p.sim >= 0.25 and p.venue_id not in (select venue_id from certified)
-union
-select venue_id from chain_kept;
+where v.tagged and p.sim >= 0.25 and p.venue_id not in (select venue_id from certified);
 create index on unclear (venue_id);
 
 create temp table stall on commit drop as
@@ -167,8 +182,19 @@ where s.status = 'not_certified' and s.tagged group by 1 order by 2 desc limit 3
 \echo == halal tag added: biggest names
 select v.name, count(*) as outlets from vnorm v join stall s on s.id = v.id
 where s.status = 'certified' and not s.tagged group by 1 order by 2 desc limit 30;
-\echo == chain outlets not on the MUIS list at their postal code: tag kept, please spot check
-select c.mn as muis_chain, count(*) as outlets from chain_kept c group by 1 order by 2 desc limit 40;
+\echo == chain outlets certified through a one to one postal code pairing (please spot check)
+select p.mn as muis_chain, v.name, p.hungry_postal, p.muis_postal from chain_paired p join vnorm v on v.id = p.venue_id order by 1, 3;
+\echo == chain outlets left uncertified: postal code not on MUIS and no clear pairing
+select u.mn as muis_chain, count(*) as outlets, count(*) filter (where v.tagged) as tagged_now
+from chain_unmatched u join vnorm v on v.id = u.venue_id where u.venue_id not in (select venue_id from chain_paired)
+group by 1 order by 3 desc, 2 desc limit 40;
+\echo == why each removed tag goes (stalls)
+select case
+  when exists (select 1 from chain_unmatched u where u.venue_id = s.id) then 'chain on MUIS, not at this postal code'
+  when exists (select 1 from pairs p where p.venue_id = s.id) then 'MUIS place at this postal code, name too different'
+  when exists (select 1 from muis m join vnorm v2 on v2.id = s.id where m.n = v2.n) then 'same name on MUIS at another postal code'
+  else 'name and postal code not on MUIS' end as reason, count(*) as stalls
+from stall s where s.status = 'not_certified' and s.tagged group by 1 order by 2 desc;
 \echo == known other spellings, outlets certified through them
 select a.vn as hungry_name, count(distinct p.venue_id) as outlets from pairs p join alias a
   on (p.vn = a.vn or p.vn like a.vn || ' %') and (p.mn = a.mn or p.mn like a.mn || ' %') group by 1 order by 1;
