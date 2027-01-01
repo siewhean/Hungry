@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import test, { afterEach, before, beforeEach } from "node:test";
+import test, { afterEach, before, beforeEach, mock } from "node:test";
 import { createElement } from "react";
 
 import { clearCachedDiscoverFeed } from "@/features/discover/feedCache";
@@ -96,6 +96,8 @@ before(async () => {
 });
 
 beforeEach(async () => {
+  // Pin the clock to a Singapore lunchtime: the home meal section follows the hour, so the tests must not depend on when they run.
+  mock.timers.enable({ apis: ["Date"], now: new Date("2027-01-01T04:30:00Z") });
   resetSharedReads();
   (await import("@/features/discover/topPicksNearbyCache")).clearTopPicksNearbyCache();
   await clearCachedDiscoverFeed();
@@ -124,6 +126,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  mock.timers.reset();
   await m.renderKit.cleanup();
   await m.renderKit.settle();
   m.provider.setMockServiceProvider();
