@@ -1,3 +1,4 @@
+-- Hungry halal check, version 3 (Jan 1 2027, NOT run): whole chain rule added, see "whole chains" below.
 -- Hungry halal check, version 2 (prepared Dec 31 2026, NOT run; corrected after the 13:51 SGT trial: a dish
 -- already labelled "no" always stays "no", and outlets of big MUIS chains at an unmatched postal code are
 -- certified only through a clear one to one pairing in their postal sector; see the chain rule below). Uses the combined MUIS list of Dec 21 2026
@@ -98,9 +99,24 @@ where (select count(*) from chain_free_muis f2 where f2.mn = u.mn and left(f2.po
 
 insert into certified select venue_id from chain_paired where venue_id not in (select venue_id from certified);
 
+-- whole chains (user's rule of Jan 1 2027: "If one chain stall is halal, the rest of the stalls should be also
+-- halal", applied where the chain itself states that every Singapore outlet is MUIS certified):
+--   McDonald's: mcdonalds.com.sg help page "all McDonald's restaurants in Singapore are" certified (read Jan 1 2027)
+--   KFC: KFC Singapore's own post, "always 100% Halal" (read Jan 1 2027, post undated)
+--   Burger King: burgerking.com.sg news page, "all Burger King products are 100% certified Halal" (after Sep 2024)
+-- Every Hungry outlet of these chains is certified, whatever its postal code.
+create temp table full_chain (hn text) on commit drop;
+insert into full_chain values ('mcdonald s'), ('mcdonalds'), ('kfc'), ('kentucky fried chicken'), ('burger king');
+create temp table full_chain_outlet on commit drop as
+select v.id as venue_id, f.hn from vnorm v join full_chain f on v.n = f.hn or v.n like f.hn || ' %';
+insert into certified select venue_id from full_chain_outlet where venue_id not in (select venue_id from certified);
+
 create temp table unclear on commit drop as
 select distinct p.venue_id from pairs p join vnorm v on v.id = p.venue_id
-where v.tagged and p.sim >= 0.25 and p.venue_id not in (select venue_id from certified);
+where v.tagged and p.sim >= 0.25 and p.venue_id not in (select venue_id from certified)
+union
+-- other chains with 10 or more MUIS outlets: an outlet that isn't matched keeps the tag it has until checked
+select venue_id from chain_unmatched where venue_id not in (select venue_id from certified);
 create index on unclear (venue_id);
 
 create temp table stall on commit drop as
@@ -184,13 +200,15 @@ select v.name, count(*) as outlets from vnorm v join stall s on s.id = v.id
 where s.status = 'certified' and not s.tagged group by 1 order by 2 desc limit 30;
 \echo == chain outlets certified through a one to one postal code pairing (please spot check)
 select p.mn as muis_chain, v.name, p.hungry_postal, p.muis_postal from chain_paired p join vnorm v on v.id = p.venue_id order by 1, 3;
-\echo == chain outlets left uncertified: postal code not on MUIS and no clear pairing
+\echo == whole chains certified at every outlet (from the chains own statement)
+select f.hn as chain, count(*) as outlets, count(*) filter (where not v.tagged) as tag_added
+from full_chain_outlet f join vnorm v on v.id = f.venue_id group by 1 order by 2 desc;
+\echo == other chain outlets not matched on MUIS: current tag kept until checked
 select u.mn as muis_chain, count(*) as outlets, count(*) filter (where v.tagged) as tagged_now
-from chain_unmatched u join vnorm v on v.id = u.venue_id where u.venue_id not in (select venue_id from chain_paired)
+from chain_unmatched u join vnorm v on v.id = u.venue_id where u.venue_id not in (select venue_id from certified)
 group by 1 order by 3 desc, 2 desc limit 40;
 \echo == why each removed tag goes (stalls)
 select case
-  when exists (select 1 from chain_unmatched u where u.venue_id = s.id) then 'chain on MUIS, not at this postal code'
   when exists (select 1 from pairs p where p.venue_id = s.id) then 'MUIS place at this postal code, name too different'
   when exists (select 1 from muis m join vnorm v2 on v2.id = s.id where m.n = v2.n) then 'same name on MUIS at another postal code'
   else 'name and postal code not on MUIS' end as reason, count(*) as stalls
