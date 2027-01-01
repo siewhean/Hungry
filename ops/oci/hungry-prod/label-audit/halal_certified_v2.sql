@@ -41,6 +41,14 @@ select id, name, dietary_tags, 'halal' = any(coalesce(dietary_tags, '{}')) as ta
          '[^a-z0-9& ]+', ' ', 'g')) as n
 from public.venues;
 update vnorm set n = trim(regexp_replace(n, '\s+', ' ', 'g'));
+-- brand key: the name before any "@", "(" or " - " (outlet or mall part), cleaned the same way
+alter table vnorm add column bkey text;
+update vnorm set bkey = trim(regexp_replace(regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+    lower(regexp_replace(name, '\s*(@|\(|\[|\s-\s|\s–\s).*$', '')),
+    '\(\s*(s|stall)\s*\d+[a-z]?\s*\)', ' ', 'g'),
+    '\m(pte|ltd|private|limited|singapore|sg|the|restaurant|cafe|café)\M', '', 'g'),
+    '[^a-z0-9& ]+', ' ', 'g'), '\s+', ' ', 'g'), '^\s+|\s+$', '', 'g'));
+create index on vnorm (bkey);
 create index on vnorm (postal);
 create index on vnorm (id);
 
@@ -116,12 +124,13 @@ insert into certified select venue_id from full_chain_outlet where venue_id not 
 -- isn't certified keeps its tag until checked. Generic names (chicken rice, nasi padang, coffee shop, food
 -- court and the like) and food court operators are left out. This rule never adds a tag.
 create temp table brand_kept on commit drop as
-select v.id as venue_id, v.n from vnorm v
-where v.tagged and length(v.n) >= 4
+select v.id as venue_id, v.bkey as n from vnorm v
+where v.tagged and length(replace(v.bkey, ' ', '')) >= 3
   and v.id not in (select venue_id from certified)
-  and v.n !~ '^(koufu|kopitiam|food republic|foodfare|food junction|food court|kopi ?tiam|makan|hawker|canteen|coffee ?shop|eating house|market|food ?centre|cafeteria)( |$)'
-  and v.n !~ '^((the|a|and|&|of|n|s)\s+|(chicken|rice|nasi|padang|lemak|briyani|biryani|indian|muslim|malay|chinese|western|eastern|food|foods|cuisine|stall|stalls|coffee|shop|drinks?|beverages?|economic|economical|mixed|mix|vegetables?|veg|noodles?|mee|mian|prata|roti|fish|soup|yong|tau|foo|bak|chor|kway|teow|char|duck|roasted|roast|delights?|fruits?|juices?|japanese|korean|thai|vietnam|vietnamese|halal|corner|kitchen|express|house|cafe|canteen|hawker|seafood|zi|tze|cooked|hainanese|teochew|cantonese|hakka|dessert|desserts|bakery|snacks?|kiosk|station|dim|sum|porridge|congee|satay|ban|wanton|wonton|curry|hot|pot|mala|bbq|grill|grilled|western|muslim|nasi|ayam|penyet|goreng|lontong|mee|soto|bakso|pau|bun|buns|toast|kopi|teh|tea|milk|bubble|sugarcane|coconut|traditional|famous|original|best|good|new|old|stall|no|\d+)(\s+|$))+$'
-  and (select count(*) from vnorm v2 where v2.n = v.n) >= 2;
+  and v.bkey !~ '^(koufu|kopitiam|food republic|foodfare|food junction|food court|kopi ?tiam|hawker|canteen|coffee ?shop|eating house|food ?centre|cafeteria)( |$)'
+  and v.bkey !~ '^(makan|market|food|makan place|market place)$'
+  and v.bkey !~ '^((the|a|and|&|of|n|s)\s+|(chicken|rice|nasi|padang|lemak|briyani|biryani|indian|muslim|malay|chinese|western|eastern|food|foods|cuisine|stall|stalls|coffee|shop|drinks?|beverages?|economic|economical|mixed|mix|vegetables?|veg|noodles?|mee|mian|prata|roti|fish|soup|yong|tau|foo|bak|chor|kway|teow|char|duck|roasted|roast|delights?|fruits?|juices?|japanese|korean|thai|vietnam|vietnamese|halal|corner|kitchen|express|house|cafe|canteen|hawker|seafood|zi|tze|cooked|hainanese|teochew|cantonese|hakka|dessert|desserts|bakery|snacks?|kiosk|station|dim|sum|porridge|congee|satay|ban|wanton|wonton|curry|hot|pot|mala|bbq|grill|grilled|western|muslim|nasi|ayam|penyet|goreng|lontong|mee|soto|bakso|pau|bun|buns|toast|kopi|teh|tea|milk|bubble|sugarcane|coconut|traditional|famous|original|best|good|new|old|stall|no|\d+)(\s+|$))+$'
+  and (select count(*) from vnorm v2 where v2.bkey = v.bkey) >= 2;
 
 create temp table unclear on commit drop as
 select distinct p.venue_id from pairs p join vnorm v on v.id = p.venue_id
@@ -206,9 +215,12 @@ from stall group by 1 order by 1;
 select coalesce(cur, '(none)') as old_label, want as new_label, count(*) from change group by 1, 2 order by 3 desc;
 \echo == dishes kept off halal because of their words
 select risk, count(*) as dishes, count(*) filter (where cur = 'yes' or has_flag) as had_halal_label from dish where risk is not null group by 1 order by 1;
-\echo == halal tag removed: biggest names
-select v.name, count(*) as outlets from vnorm v join stall s on s.id = v.id
-where s.status = 'not_certified' and s.tagged group by 1 order by 2 desc limit 30;
+\echo == halal tag removed: every brand key with two or more stalls losing it
+select v.bkey as brand, count(*) as outlets, min(v.name) as example_name from vnorm v join stall s on s.id = v.id
+where s.status = 'not_certified' and s.tagged group by 1 having count(*) >= 2 order by 2 desc, 1;
+\echo == halal tag removed: stalls losing it that are the only one of their name
+select count(*) as single_stalls from vnorm v join stall s on s.id = v.id
+where s.status = 'not_certified' and s.tagged and (select count(*) from vnorm v2 where v2.bkey = v.bkey) < 2;
 \echo == halal tag added: biggest names
 select v.name, count(*) as outlets from vnorm v join stall s on s.id = v.id
 where s.status = 'certified' and not s.tagged group by 1 order by 2 desc limit 30;
