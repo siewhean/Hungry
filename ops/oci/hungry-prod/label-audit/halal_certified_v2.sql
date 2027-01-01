@@ -104,7 +104,7 @@ insert into certified select venue_id from chain_paired where venue_id not in (s
 -- halal", applied where the chain itself states that every Singapore outlet is MUIS certified):
 --   McDonald's: mcdonalds.com.sg help page "all McDonald's restaurants in Singapore are" certified (read Jan 1 2027)
 --   KFC: KFC Singapore's own post, "always 100% Halal" (read Jan 1 2027, post undated)
---   Burger King: burgerking.com.sg news page, "all Burger King products are 100% certified Halal" (after Sep 2024)
+--   Burger King: burgerking.com.sg news page of Apr 10 2025, "all Burger King products are 100% certified Halal"
 -- Every Hungry outlet of these chains is certified, whatever its postal code.
 create temp table full_chain (hn text) on commit drop;
 insert into full_chain values ('mcdonald s'), ('mcdonalds'), ('kfc'), ('kentucky fried chicken'), ('burger king');
