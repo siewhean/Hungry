@@ -1,7 +1,13 @@
 // Shared motion for small UI moments, on the UI thread (Reanimated). Strong ease-out so a
 // response starts at once; nothing here is used for things people do dozens of times a minute.
 import { useEffect } from "react";
-import { useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
+import {
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated";
 
 import {
   EASE_OUT,
@@ -105,4 +111,18 @@ export function useFadeRiseIn(
     opacity: progress.get(),
     transform: [{ translateY: reduceMotion ? 0 : (1 - progress.get()) * distance }],
   }));
+}
+
+/**
+ * A short sideways shake for a field whose entry was rejected, like the iPhone passcode screen.
+ * It plays each time `shakeKey` goes up, never on mount, and not under Reduce Motion.
+ */
+export function useShake(reduceMotion: boolean, shakeKey: number) {
+  const x = useSharedValue(0);
+  useEffect(() => {
+    if (shakeKey === 0 || reduceMotion) return;
+    const step = (to: number) => withTiming(to, { duration: 60 });
+    x.set(withSequence(step(-8), step(8), step(-5), step(5), step(0)));
+  }, [reduceMotion, shakeKey, x]);
+  return useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }));
 }

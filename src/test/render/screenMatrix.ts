@@ -380,7 +380,7 @@ export const SCREEN_MATRIX: readonly ScreenRow[] = [
     name: "LocationPermissionScreen",
     file: "src/app/screens/onboarding/LocationPermissionScreen.tsx",
     scenario: "user",
-    expect: /Allow location/,
+    expect: /We use your location to show stalls near you/,
   },
   {
     name: "ManualLocationPickerScreen",

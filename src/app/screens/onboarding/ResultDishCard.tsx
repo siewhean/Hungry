@@ -13,12 +13,19 @@ import { cuisineImageKeyFor } from "./cuisineFallback";
 import { ONBOARDING_FOOD_IMAGES } from "./onboardingFoodImages";
 import { AppSymbol } from "@/components/ui/AppSymbol";
 
+interface ResultDishPhotoProps {
+  dish: DishDetail;
+  height: number;
+  /** A thumbnail: no room for the "Example photo" label or a caption, which the full card shows. */
+  compact?: boolean;
+}
+
 /**
  * A dish with no photo gets a tinted tile with its food type (laksa, rojak...), so a grid of
  * photo-less dishes still reads as a menu rather than as empty boxes. The catalog has few
  * dish photos today, so this is the usual case, not the exception.
  */
-function CuisineTile({ dish, height }: { dish: DishDetail; height: number }) {
+function CuisineTile({ dish, height, compact }: ResultDishPhotoProps) {
   const { palette, spacing } = useHungryTheme();
   const exampleKey = cuisineImageKeyFor(dish);
   // The quiz's photo of the same kind of food: an example, labelled as one, never passed off as
@@ -32,13 +39,15 @@ function CuisineTile({ dish, height }: { dish: DishDetail; height: number }) {
           style={{ height, width: "100%" }}
           accessibilityLabel={`Example photo of ${dish.foodTypeTag?.trim() || dish.name}, not this stall's own`}
         />
-        <View
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          style={{ bottom: spacing[1], left: spacing[1], position: "absolute" }}
-        >
-          <Badge label="Example photo" tone="photo" />
-        </View>
+        {compact ? null : (
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={{ bottom: spacing[1], left: spacing[1], position: "absolute" }}
+          >
+            <Badge label="Example photo" tone="photo" />
+          </View>
+        )}
       </View>
     );
   }
@@ -60,7 +69,7 @@ function CuisineTile({ dish, height }: { dish: DishDetail; height: number }) {
       }}
     >
       <AppSymbol name="fork.knife" fallback={Utensils} size={24} color={palette.textMuted} />
-      {caption ? (
+      {caption && !compact ? (
         <AppText variant="micro" tone="secondary" numberOfLines={1}>
           {caption}
         </AppText>
@@ -70,11 +79,11 @@ function CuisineTile({ dish, height }: { dish: DishDetail; height: number }) {
 }
 
 /** The dish's own photo, or the cuisine tile when it has none or it fails to load. */
-export function ResultDishPhoto({ dish, height }: { dish: DishDetail; height: number }) {
+export function ResultDishPhoto({ dish, height, compact }: ResultDishPhotoProps) {
   // Remembered by address: the swipe step shows the next dish in this same place.
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   if (!dish.imageUrl || failedUrl === dish.imageUrl) {
-    return <CuisineTile dish={dish} height={height} />;
+    return <CuisineTile dish={dish} height={height} compact={compact} />;
   }
   return (
     <AccessibleImage

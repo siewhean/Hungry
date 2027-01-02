@@ -6,21 +6,11 @@ import { createElement, useState } from "react";
 import { AuthProviderButtons } from "@/app/screens/auth/AuthProviderButtons";
 import { AuthTextLink } from "@/app/screens/auth/AuthTextLink";
 import { DisplayNameField } from "@/app/screens/auth/DisplayNameField";
-import { EmailCodeEntry } from "@/app/screens/auth/EmailCodeEntry";
 import { EmailSuggestionHint, useEmailSuggestion } from "@/app/screens/auth/EmailSuggestion";
 import { SignupHandleField } from "@/app/screens/auth/SignupHandleField";
 import { ProfileSyncFailureBanner } from "@/app/screens/auth/ProfileSyncFailureBanner";
-import { useEmailCodeFirst } from "@/features/auth/useEmailCodeFirst";
 import { AppText } from "@/components/ui";
 import { clearTrackedAnalyticsEvents } from "@/lib/analytics";
-import {
-  clearExperimentOverrides,
-  resetExperimentSession,
-  setExperimentFlagSource,
-  setExperimentOverride,
-} from "@/lib/experiments/experiments";
-import { getHungryService } from "@/lib/services/serviceProvider";
-import { useSessionStore } from "@/store/useSessionStore";
 import { cleanup, render, type RenderResult } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 
@@ -30,9 +20,6 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await cleanup();
-  setExperimentFlagSource(undefined);
-  resetExperimentSession();
-  clearExperimentOverrides();
 });
 
 const inputs = (view: RenderResult) =>
@@ -165,55 +152,4 @@ test("AuthProviderButtons lists the enabled providers with the divider, and tell
   );
   await view.press(view.findByLabel("Sign in with Google"));
   assert.deepEqual(pressed, ["google"], "a disabled button does not fire");
-});
-
-test("EmailCodeEntry signs a returning person in with only an email, and offers a password", async () => {
-  let signedIn = 0;
-  let usedPassword = 0;
-  const auth = getHungryService().auth;
-  const originalSend = auth.signInWithEmailCode;
-  auth.signInWithEmailCode = (async () => undefined) as typeof auth.signInWithEmailCode;
-  try {
-    const view = await render(
-      createElement(EmailCodeEntry, {
-        screen: "login",
-        askName: false,
-        initialEmail: "mei@example.sg",
-        onSignedIn: () => {
-          signedIn += 1;
-        },
-        onUsePassword: () => {
-          usedPassword += 1;
-        },
-      }),
-    );
-    assert.equal(inputs(view).length, 1);
-    assert.equal(inputs(view)[0].value, "mei@example.sg");
-    await view.press(view.findByText("Use a password instead"));
-    assert.equal(usedPassword, 1);
-    await view.press(view.findByText("Email me a code"));
-    await view.settle();
-    await view.type(inputs(view)[0], "12345678");
-    await view.settle();
-    assert.equal(signedIn, 1);
-    assert.equal(
-      useSessionStore.getState().isAuthenticated,
-      false,
-      "the screen's own onSignedIn finishes sign-in",
-    );
-  } finally {
-    auth.signInWithEmailCode = originalSend;
-  }
-});
-
-test("useEmailCodeFirst follows the rollout flag, and a flag saying control turns it off", async () => {
-  function Harness() {
-    return createElement(AppText, null, useEmailCodeFirst() ? "code" : "password");
-  }
-  const view = await render(createElement(Harness));
-  assert.equal(view.text(), "code");
-  await cleanup();
-  setExperimentOverride("auth_email_code_first_v1", "control");
-  const control = await render(createElement(Harness));
-  assert.equal(control.text(), "password");
 });

@@ -11,7 +11,8 @@ export type AuthStackParamList = {
    * email: fills the email field (from the verify screen).
    */
   Login: { title?: string; email?: string } | undefined;
-  SignUp: undefined;
+  /** reason: why the user needs an account, from the guest sheet ("Sign in to save Laksa"). */
+  SignUp: { reason?: string } | undefined;
   // `code` / `error` arrive from the hungry://auth/confirm and
   // hungry://auth/callback Supabase PKCE deep links (see linking.ts).
   EmailVerification:
@@ -54,7 +55,7 @@ export type OnboardingStackParamList = {
   OnboardingWelcome: { lookAround?: boolean } | undefined;
   /** The slider onboarding (flag EXPO_PUBLIC_ENABLE_SLIDER_ONBOARDING): one route per new screen. */
   OnboardingName: undefined;
-  OnboardingAreas: { mode?: "onboarding" | "settings" } | undefined;
+  OnboardingAreas: { mode?: "settings" } | undefined;
   OnboardingMealTimes: { mode?: "onboarding" | "settings" } | undefined;
   OnboardingPalateIntro: undefined;
   OnboardingPalateReveal: undefined;

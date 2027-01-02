@@ -1,9 +1,12 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { View } from "react-native";
+import { View, useWindowDimensions } from "react-native";
 
+import { HeatBar } from "@/components/onboarding/HeatBar";
+import { Landing } from "@/components/onboarding/Landing";
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button, StaggeredEntrance } from "@/components/ui";
+import { Plate } from "@/components/onboarding/Plate";
+import { AppText, Button } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingScreenViewed";
 import {
@@ -13,41 +16,14 @@ import {
   laksaFeltBy,
 } from "@/features/onboarding/palateInsight";
 import { tapHaptic } from "@/lib/haptics";
-import { useHungryTheme } from "@/theme";
 import type { OnboardingStackParamList } from "./OnboardingStack";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingPalateIntro">;
 
-function DinerCard({ name, felt }: { name: string; felt: number }) {
-  const { componentRadii, palette, spacing } = useHungryTheme();
-  return (
-    <View
-      accessible
-      accessibilityLabel={`${name} feels it as ${felt} out of 10`}
-      style={{
-        alignItems: "center",
-        backgroundColor: palette.surface,
-        borderColor: palette.border,
-        borderRadius: componentRadii.card,
-        borderWidth: 1,
-        flex: 1,
-        gap: spacing[1],
-        padding: spacing[3],
-      }}
-    >
-      <AppText variant="bodyBold">{name}</AppText>
-      <AppText variant="displaySm">{felt}/10</AppText>
-      <AppText variant="micro" tone="secondary">
-        feels it as
-      </AppText>
-    </View>
-  );
-}
-
 /** Show how the same dish can taste different to two people. */
 export function OnboardingPalateIntroScreen({ navigation }: Props) {
   useOnboardingScreenViewed("palate-intro");
-  const { spacing } = useHungryTheme();
+  const { height, width } = useWindowDimensions();
   return (
     <OnboardingFrame
       screen="palate-intro"
@@ -63,17 +39,16 @@ export function OnboardingPalateIntroScreen({ navigation }: Props) {
       }
     >
       <MascotLine pose="thinking" lineId="palate-intro" text="Same laksa, two tongues." />
-      <AppText variant="body">
-        A laksa is {LAKSA_STANDARD}/10 spicy for everyone. How it feels depends on the person.
-      </AppText>
-      <View style={{ flexDirection: "row", gap: spacing[3] }}>
-        <StaggeredEntrance index={0} style={{ flex: 1 }}>
-          <DinerCard name={SENSITIVE_DINER.name} felt={laksaFeltBy(SENSITIVE_DINER.level)} />
-        </StaggeredEntrance>
-        <StaggeredEntrance index={1} style={{ flex: 1 }}>
-          <DinerCard name={TOLERANT_DINER.name} felt={laksaFeltBy(TOLERANT_DINER.level)} />
-        </StaggeredEntrance>
+      <View style={{ alignItems: "center" }}>
+        <Landing fromX={-width / 2} fromScale={0.8}>
+          <Plate slug="laksa" size={Math.min(width * 0.68, height * 0.3)} />
+        </Landing>
       </View>
+      <AppText variant="body">
+        This bowl is {LAKSA_STANDARD}/10 spicy. How hot it feels depends on who is eating.
+      </AppText>
+      <HeatBar name={SENSITIVE_DINER.name} felt={laksaFeltBy(SENSITIVE_DINER.level)} delay={350} />
+      <HeatBar name={TOLERANT_DINER.name} felt={laksaFeltBy(TOLERANT_DINER.level)} delay={850} />
       <AppText variant="body" tone="secondary">
         Your picks help us learn what tastes right to you.
       </AppText>

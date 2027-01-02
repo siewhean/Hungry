@@ -61,8 +61,9 @@ export function OnboardingStack() {
       <Stack.Screen name="FoodOpenness" component={FoodOpennessScreen} />
       <Stack.Screen name="TasteProfileResult" component={TasteProfileResultScreen} />
       <Stack.Screen name="OnboardingAuth" component={MandatoryOnboardingAuthScreen} />
-      {/* The 15-step first-run screens (sliderOnboardingEnabled); nothing navigates here with the flag off. */}
+      {/* The 14-step first-run screens (sliderOnboardingEnabled); nothing navigates here with the flag off. */}
       <Stack.Screen name="OnboardingName" component={OnboardingNameScreen} />
+      {/* Settings only: the first run asks for the area on the meal times page. */}
       <Stack.Screen name="OnboardingAreas" component={OnboardingAreasScreen} />
       <Stack.Screen name="OnboardingMealTimes" component={OnboardingMealTimesScreen} />
       <Stack.Screen name="OnboardingPalateIntro" component={OnboardingPalateIntroScreen} />

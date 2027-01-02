@@ -4,6 +4,8 @@ import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
+import { OnboardingTopBar } from "@/components/onboarding/OnboardingTopBar";
+import { PlateFan } from "@/components/onboarding/PlateFan";
 import {
   AppSymbol,
   type AppSymbolName,
@@ -31,10 +33,11 @@ import {
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "FoodOpenness">;
 
-const OPTION_ICONS: Record<FoodOpenness, AppSymbolName> = {
-  favourites: "saved",
-  mix: "shuffle",
-  adventurous: "discover",
+/** Everyday plates, a mix, then ones many people have yet to try. */
+const OPTION_PLATES: Record<FoodOpenness, readonly string[]> = {
+  favourites: ["nasi-lemak", "kaya-toast", "spice-chicken-rice"],
+  mix: ["laksa", "fishball-noodles", "rojak"],
+  adventurous: ["orh-nee", "assam-pedas-fish", "har-cheong-gai"],
 };
 
 /** "How open are you to trying new food?" Sets the familiar-versus-new mix of recommendations. */
@@ -71,27 +74,9 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
       style={{ flex: 1, backgroundColor: palette.bg }}
       edges={["top", "left", "right", "bottom"]}
     >
-      <View
-        style={{
-          alignItems: "center",
-          flexDirection: "row",
-          gap: spacing[2],
-          minHeight: spacing[16],
-          paddingHorizontal: spacing[3],
-          paddingVertical: spacing[3],
-        }}
-      >
-        <CircularGlassButton
-          icon="back"
-          accessibilityLabel="Back"
-          onPress={() => navigation.goBack()}
-        />
-        {isSettings ? null : (
-          <View style={{ flex: 1 }}>
-            <OnboardingProgress step="openness" />
-          </View>
-        )}
-      </View>
+      <OnboardingTopBar onBack={() => navigation.goBack()}>
+        {isSettings ? null : <OnboardingProgress step="openness" />}
+      </OnboardingTopBar>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -109,7 +94,6 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
         ) : (
           <View style={{ gap: spacing[2] }}>
             <MascotLine
-              small
               pose="clipboard"
               lineId="openness"
               text="How open are you to trying new food?"
@@ -123,7 +107,6 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
         <View accessibilityRole="radiogroup" style={{ gap: spacing[2] }}>
           {FOOD_OPENNESS_OPTIONS.map((option) => {
             const isSelected = option.value === selected;
-            const iconName = OPTION_ICONS[option.value];
             return (
               <PressableScale
                 key={option.value}
@@ -148,11 +131,7 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
                   padding: spacing[3],
                 }}
               >
-                <AppSymbol
-                  name={iconName}
-                  color={isSelected ? palette.orangeText : palette.textSecondary}
-                  size={22}
-                />
+                <PlateFan slugs={OPTION_PLATES[option.value]} open={isSelected} />
                 <View style={{ flex: 1, gap: spacing[1] }}>
                   <AppText variant="bodyBold">{option.label}</AppText>
                   <AppText variant="micro" tone="secondary">

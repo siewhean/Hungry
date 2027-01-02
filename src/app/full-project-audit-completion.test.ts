@@ -155,7 +155,6 @@ test("full project audit P1: user-facing data trust copy avoids live-result over
 
   assert.doesNotMatch(locationPermission, /real-time queues/i);
   assert.doesNotMatch(locationPermission, /exact stall/);
-  assert.match(locationPermission, /Open directions to a stall/);
   assert.doesNotMatch(aiAssistant, /boost\s+sales/i);
   // Template summaries are not presented as AI, and unenforced audience targeting is not offered.
   assert.doesNotMatch(aiAssistant, /AI-assisted insights/);

@@ -37,7 +37,7 @@ const wait = async (ms: number) => {
 
 test("FlowProgressBar preserves standalone archived quiz progress", async () => {
   const view = await render(createElement(FlowProgressBar, { screen: "taste-spicy" }));
-  assert.ok(view.findByLabel("Screen 7 of 22"));
+  assert.ok(view.findByLabel("Screen 6 of 21"));
   await view.unmount();
 });
 
@@ -148,12 +148,16 @@ for (const width of [320, 390]) {
     let backs = 0;
     try {
       const view = await render(
-        <OnboardingFrame screen="areas" onBack={() => (backs += 1)} footer={<Text>Footer</Text>}>
+        <OnboardingFrame
+          screen="meal-times"
+          onBack={() => (backs += 1)}
+          footer={<Text>Footer</Text>}
+        >
           <Text>Body</Text>
         </OnboardingFrame>,
       );
       try {
-        assert.ok(view.findByLabel("Screen 4 of 15"));
+        assert.ok(view.findByLabel("Screen 4 of 14"));
         assert.match(view.text(), /Body/);
         assert.match(view.text(), /Footer/);
         await view.press(view.findByLabel("Back"));

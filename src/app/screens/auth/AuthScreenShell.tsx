@@ -23,6 +23,8 @@ interface AuthScreenShellProps {
   /** Shows a back chevron on pushed screens (the app is sign-in only: no close control). */
   onBack?: () => void;
   backLabel?: string;
+  /** While a code is being checked, leaving would drop its answer. */
+  backDisabled?: boolean;
 }
 
 /**
@@ -45,6 +47,7 @@ export function AuthScreenShell({
   compact = false,
   onBack,
   backLabel = "Back",
+  backDisabled = false,
 }: PropsWithChildren<AuthScreenShellProps>) {
   const { componentSizes, palette, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
@@ -67,8 +70,11 @@ export function AuthScreenShell({
           ref={keyboardReveal.scrollRef}
           onScroll={keyboardReveal.onScroll}
           scrollEventThrottle={keyboardReveal.scrollEventThrottle}
+          // Wider than the form by a little, so a field that shakes is not cut at the edge.
+          style={{ marginHorizontal: -spacing[2] }}
           contentContainerStyle={{
             flexGrow: 1,
+            paddingHorizontal: spacing[2],
             paddingBottom: Math.max(insets.bottom, spacing[4]) + spacing[4],
           }}
           keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
@@ -84,6 +90,7 @@ export function AuthScreenShell({
               <CircularGlassButton
                 icon="back"
                 accessibilityLabel={backLabel}
+                disabled={backDisabled}
                 onPress={onBack}
                 style={{ alignSelf: "flex-start" }}
               />

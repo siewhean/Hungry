@@ -584,3 +584,15 @@ Append a short entry when starting, after meaningful changes or verification, an
 - **Changes** — Merged `origin/main` (`f27dc76cc`), cherry-picked PR `#331` (`9d9780b7b`), added 5 migration `.down.sql` + smoke files, removed 5 orphaned WIP test files, fixed production bugs (`tasteTrust`, `serviceProvider` re-exports, `AccessibleImage` migration, `supabaseService` guard, `DishDetailScreenV2`, `MapSurface.web.tsx`, `linking.ts`), updated stale contract assertions (`profile-home-contracts`, `user-mode-coverage-contracts`, `website-production-readiness-audit.md`), and added unit tests for new modules (`hungryPlusAnalytics`, `verifiedVisit`, `catalogReadsAndBus`, `useMutationOutboxStore`, `discoverSnapshotCache`, `useImplicitSignalCollector`, `useTypeaheadMatches`, `pendingProfileIdentity`, `tasteEvalAndInfra`, `paywallCoverage`, `newComponentsCoverage`).
 - **Evidence** — `format:check`, `typecheck` (0 errors), `lint` (0 errors), `test:render` (1,529/1,529), `typeahead.render.test.tsx` (13/13), `test-coverage-guard-contracts` (5/5), `audit:assets`, `audit-release-01-catalog`, `scaling:validate`, `web-v2` `predeploy:local` (79 routes), `expo export --platform web`, all Supabase/race/migration/backup/rate-limit gates, `expo-doctor@1.21.6` (20/20), and `npm-audit-gate` all passed; `test:coverage` passed 3,668+ tests with 0 failures and all new files >= 70%.
 - **Next** — Commit (keeping ~1.9 GB local design scratch untracked), push `feat/ui-ux-redesign-liquid-glass`, update/ready PR to `main`, watch `quality-gates` / `merge-compatibility` / `security-audit`, and merge to `main`.
+
+### 2027-01-02 12:30 SGT · LOGIN-ONBOARDING-202701 · Claude · complete (pull request open)
+- **Branch and checkout** — `claude/project-thread-874hmo` from `origin/main` `4eab94f`, cloud checkout.
+- **Changes** — Emailed sign-in code removed from every account form; wrong-password help; onboarding header, Location, guest area, laksa, account recap. New: `WrongPasswordHelp`, `GuestAreaChoice`, `OnboardingTopBar`, `accountRecap`.
+- **Evidence** — See `tasks/verification.md`.
+- **Remaining** — sh's review and merge; a check on a real iPhone; the PostHog flag `auth_email_code_first_v1` can be archived.
+
+### 2027-01-02 17:45 SGT · LOGIN-ONBOARDING-202701 · Claude · complete (pull request 363 updated)
+- **Branch and checkout** — `claude/project-thread-874hmo`, cloud checkout.
+- **Changes** — New pictures in `src/components/onboarding/` (`WelcomeTable`, `NearbyRings`, `MealTable`, `SampleNotification`, `PhonePreview`, `HeatBar`, `PickedPlates`, `PlateFan`, `DishesToBao`, built on `Plate` and `Landing`). `OnboardingAreas` left first run and is a Settings page only; a draft saved on it resumes at meal times. `suggestUsualArea` fills the area from the location step. `errorHaptic` and `useShake` added; `WrongPasswordHelp` removed.
+- **Evidence** — See `tasks/verification.md`.
+- **Remaining** — sh's review and merge; haptics and smoothness on a real iPhone.

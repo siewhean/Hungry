@@ -353,30 +353,6 @@ export const EXPERIMENTS = {
     minSamplePerArm: 390,
   },
   /**
-   * Email code (no password) as the way in on Login, Create account and the onboarding account
-   * step. sh chose it as the default (2026-10-27), so this is a staged release: with no PostHog
-   * flag everyone gets "email_code"; a flag of this key set to "control" for a share of users
-   * keeps them on the password form (also the way back if the code email misbehaves).
-   * Measure sign_up_completed and sign_in_completed against auth_screen_viewed per arm.
-   */
-  auth_email_code_first_v1: {
-    variants: ["control", "email_code"],
-    fallback: "email_code",
-    status: "running",
-    surface: "auth",
-    hypothesis:
-      "Removing the password (one email field, then the 8-digit code) raises completed sign-ups and sign-ins compared with the password form, without more failed attempts or more auth emails per person.",
-    primaryMetric: "sign_up_completed",
-    guardrailMetrics: [
-      "sign_in_completed",
-      "auth_failed",
-      "email_code_requested",
-      "auth_screen_viewed",
-    ],
-    minSamplePerArm: 390,
-    rollout: true,
-  },
-  /**
    * The achievements loop (Passport): the next-stamp card on Home, the progress ring on the
    * Profile tab, and the stamp or achievement moment that shows right after the action. A
    * staged release with a kill switch: everyone gets "loop" until a PostHog flag of this key
@@ -396,8 +372,7 @@ export const EXPERIMENTS = {
   },
   /**
    * Ask for the name before the first review instead of at sign-up. Defined, not wired: the
-   * prompt before a first review does not exist yet, so nothing reads this key. Run it after
-   * auth_email_code_first_v1 settles, never together (same form).
+   * prompt before a first review does not exist yet, so nothing reads this key.
    */
   auth_signup_name_later_v1: {
     variants: ["control", "name_later"],
@@ -408,21 +383,6 @@ export const EXPERIMENTS = {
       "Two fields instead of three (no name until the first review) raise the share of people who submit Create account.",
     primaryMetric: "sign_up_submitted",
     guardrailMetrics: ["sign_up_completed", "review_submitted", "auth_failed"],
-    minSamplePerArm: 390,
-  },
-  /**
-   * After a wrong password the error banner offers "Reset password" with the email filled.
-   * Read in LoginScreen only once a wrong-password error is on screen.
-   */
-  auth_login_reset_nudge_v1: {
-    variants: ["control", "nudge"],
-    fallback: "control",
-    status: "draft",
-    surface: "auth",
-    hypothesis:
-      "Offering Reset password right in the wrong-password message means fewer people give up after a failed sign-in; measure sign_in_completed within 15 minutes of auth_failed with reason invalid_credentials.",
-    primaryMetric: "sign_in_completed",
-    guardrailMetrics: ["password_reset_requested", "auth_failed"],
     minSamplePerArm: 390,
   },
   /**

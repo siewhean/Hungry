@@ -185,7 +185,7 @@ export function OnboardingResultsScreen({ navigation }: Props) {
           ? favouriteDishIds.includes(dish.id)
           : pendingSavedIds.includes(dish.id);
         return (
-          <StaggeredEntrance key={dish.id} index={index}>
+          <StaggeredEntrance key={dish.id} index={index} stepMs={110} distance={lead ? 24 : 14}>
             <Card
               style={{
                 borderRadius: radii.lg,
@@ -195,7 +195,7 @@ export function OnboardingResultsScreen({ navigation }: Props) {
               }}
             >
               <View style={lead ? undefined : { width: 104 }}>
-                <ResultDishPhoto dish={dish} height={lead ? 180 : 104} />
+                <ResultDishPhoto dish={dish} height={lead ? 230 : 104} />
               </View>
               <View
                 style={{

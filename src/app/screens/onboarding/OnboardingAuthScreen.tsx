@@ -15,11 +15,21 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
 import { Mascot } from "@/components/onboarding/Mascot";
-import { AppText, Button, Input, AppSymbol, SegmentedPillControl } from "@/components/ui";
+import { MASCOT_LINE_SIZE } from "@/components/onboarding/MascotLine";
+import { OnboardingTopBar } from "@/components/onboarding/OnboardingTopBar";
+import {
+  AppText,
+  Badge,
+  Button,
+  Input,
+  AppSymbol,
+  SegmentedPillControl,
+  StaggeredEntrance,
+} from "@/components/ui";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { AUTH_EYE_BUTTON_STYLE } from "@/app/screens/auth/authEyeButton";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
-import { useFadeRiseIn } from "@/lib/motion/uiMotion";
+import { useFadeRiseIn, useShake } from "@/lib/motion/uiMotion";
 import {
   trackAuthFailed,
   trackAuthScreenViewed,
@@ -31,7 +41,6 @@ import {
   getAuthFailureMessage,
   isUnexpectedAuthError,
 } from "@/features/auth/authErrors";
-import { useEmailCodeFirst } from "@/features/auth/useEmailCodeFirst";
 import { useSignedInProfileSync } from "@/features/auth/useSignedInProfileSync";
 import {
   isWeakPasswordError,
@@ -42,27 +51,33 @@ import {
   validateRequired,
   WEAK_PASSWORD_MESSAGE,
 } from "@/features/auth/validation";
+import { accountRecap } from "@/features/onboarding/accountRecap";
+import { rememberSignupHandle } from "@/features/profile/pendingProfileIdentity";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
+import { isValidProfileHandle, suggestProfileHandle } from "@/lib/services/profileHandle";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { getConfiguredDataSource } from "@/lib/services/supabase/client";
+import { useProfileStore } from "@/store/useProfileStore";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import { AuthProviderButtons } from "../auth/AuthProviderButtons";
-import { AuthTextLink } from "../auth/AuthTextLink";
 import { DisplayNameField } from "../auth/DisplayNameField";
-import { EmailCodeEntry } from "../auth/EmailCodeEntry";
 import { EmailSuggestionHint, useEmailSuggestion } from "../auth/EmailSuggestion";
 import { PasswordRequirements } from "../auth/PasswordRequirements";
 import { ProfileSyncFailureBanner } from "../auth/ProfileSyncFailureBanner";
+import { SignupHandleField } from "../auth/SignupHandleField";
 import { AuthTermsNotice } from "../auth/AuthTermsNotice";
 import { AUTH_COPY, getProviderErrorMessage, type AuthProvider } from "../auth/authCopy";
+import { getEnabledAuthProviders } from "../auth/authProviders";
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { useKeyboardRevealFocusedInput } from "@/hooks/useKeyboardRevealFocusedInput";
+import { DIETARY_OPTIONS } from "./dietaryOptions";
 import { OnboardingHeader } from "./OnboardingHeader";
 import { OnboardingProgress, trackOnboardingStepViewed } from "./OnboardingProgress";
 import type { OnboardingStackParamList } from "./OnboardingStack";
+import { SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingAuth">;
 type Tab = "signup" | "login";
@@ -72,12 +87,9 @@ type LoginValues = { email: string; password: string };
 export function OnboardingAuthScreen({ navigation, route }: Props) {
   const { componentRadii, palette, radii, spacing } = useHungryTheme();
   const insets = useSafeAreaInsets();
-  const emailCodeFirst = useEmailCodeFirst();
-  // "Use a password instead" swaps the email-code form for the older password forms.
-  const [passwordChosen, setPasswordChosen] = useState(false);
-  const showPasswordForms = !emailCodeFirst || passwordChosen;
   const profileSync = useSignedInProfileSync("onboarding_auth");
 
+  const offersProviders = getEnabledAuthProviders().length > 0;
   const [tab, setTabState] = useState<Tab>("signup");
   const [showPassword, setShowPassword] = useState(false);
   const [providerInFlight, setProviderInFlight] = useState<AuthProvider | null>(null);
@@ -86,6 +98,9 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
   const [formError, setFormError] = useState<string | null>(null);
   // Set when sign-in says the email is not confirmed: the code already sent still works.
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  // The pair was refused. Shown on the password field itself and cleared by the next keystroke.
+  const [wrongPassword, setWrongPassword] = useState(false);
+  const [refusals, setRefusals] = useState(0);
   const signUpEmailRef = useRef<TextInput>(null);
   const signUpPasswordRef = useRef<TextInput>(null);
   const loginPasswordRef = useRef<TextInput>(null);
@@ -95,6 +110,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
   const completeAuth = useSessionStore((s) => s.completeAuth);
   const completeOnboarding = useSessionStore((s) => s.completeOnboarding);
   const reduceMotion = useReduceMotion();
+  const shakeStyle = useShake(reduceMotion, refusals);
   // The result screen exposed this user; follow the variant here (also when flags load after
   // a relaunch straight into this step) without exposing again.
   const framing = useExperimentVariant("onboarding_account_framing_v1", { expose: false });
@@ -103,6 +119,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
     setTabState(next);
     setFormError(null);
     setUnconfirmedEmail(null);
+    setWrongPassword(false);
   };
 
   // Under 300 ms on the UI thread; Reduce Motion keeps a short fade and drops the slide.
@@ -116,10 +133,28 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
   // Animate tab switch: a short rise and fade on the UI thread; Reduce Motion keeps the fade.
   const tabStyle = useFadeRiseIn(reduceMotion, { distance: 6, resetKey: tab });
 
+  const usualAreaIds = useOnboardingAnswersStore((state) => state.usualAreaIds);
+  const likedCount = useOnboardingAnswersStore((state) => state.likedDishIds.length);
+  const mealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
+  const dietaryPreferences = useProfileStore((state) => state.profile.dietaryPreferences);
+  const recap = accountRecap({
+    areaNames: SORTED_SINGAPORE_AREAS.filter(({ id }) => usualAreaIds.includes(id)).map(
+      ({ name }) => name,
+    ),
+    dietLabels: DIETARY_OPTIONS.filter(({ value }) => dietaryPreferences.includes(value)).map(
+      ({ label }) => label,
+    ),
+    likedCount,
+    mealTimes,
+  });
+
   const prefilledName = useOnboardingAnswersStore((state) => state.displayName);
   const signUpForm = useForm<SignUpValues>({
     defaultValues: { displayName: prefilledName || "", email: "", password: "" },
   });
+  const usesHostedHandles = getConfiguredDataSource() === "supabase";
+  const [handleDraft, setHandleDraft] = useState<string | null>(null);
+  const profileHandle = handleDraft ?? suggestProfileHandle(signUpForm.watch("displayName"));
   const loginForm = useForm<LoginValues>({
     defaultValues: { email: "", password: "" },
   });
@@ -174,7 +209,9 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setFormError(null);
     const email = values.email.trim().toLowerCase();
+    if (usesHostedHandles && profileHandle && !isValidProfileHandle(profileHandle)) return;
     try {
+      if (usesHostedHandles) await rememberSignupHandle(profileHandle, email);
       const session = await getHungryService().auth.signUp(
         email,
         values.password,
@@ -224,6 +261,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     setFormError(null);
     setUnconfirmedEmail(null);
+    setWrongPassword(false);
     trackSignInSubmitted("onboarding_auth", "email");
     try {
       if (getConfiguredDataSource() === "supabase") {
@@ -241,13 +279,17 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
       if (isUnexpectedAuthError(err)) {
         reportError(err, { screen: "OnboardingAuth", action: "sign_in" });
       }
+      if (code === "invalid_credentials") {
+        Haptics.errorHaptic();
+        setWrongPassword(true);
+        setRefusals((count) => count + 1);
+        return;
+      }
       if (code === "email_not_confirmed") setUnconfirmedEmail(values.email.trim().toLowerCase());
       setFormError(
-        code === "invalid_credentials"
-          ? AUTH_COPY.login.invalidCredentialsToast
-          : code === "email_not_confirmed"
-            ? AUTH_COPY.login.emailNotConfirmedToast
-            : getAuthFailureMessage(err, AUTH_COPY.login.genericErrorToast),
+        code === "email_not_confirmed"
+          ? AUTH_COPY.login.emailNotConfirmedToast
+          : getAuthFailureMessage(err, AUTH_COPY.login.genericErrorToast),
       );
     }
   });
@@ -256,6 +298,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
     if (isBusy) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     setFormError(null);
+    setWrongPassword(false);
     setProviderInFlight(provider);
     try {
       if (getConfiguredDataSource() === "supabase") {
@@ -333,6 +376,10 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
       // lifted for the keyboard is clipped below the status bar / Dynamic Island.
       style={{ flex: 1, backgroundColor: palette.bg, paddingTop: insets.top }}
     >
+      {/* No way back when a relaunch opened this step directly. */}
+      <OnboardingTopBar onBack={navigation.canGoBack() ? () => navigation.goBack() : undefined}>
+        <OnboardingProgress step="account" />
+      </OnboardingTopBar>
       <ScrollView
         ref={keyboardReveal.scrollRef}
         onScroll={keyboardReveal.onScroll}
@@ -347,59 +394,54 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
           style={[
             {
               flex: 1,
-              paddingTop: 20,
+              paddingTop: spacing[1],
               paddingBottom: insets.bottom + 24,
-              paddingHorizontal: 24,
+              paddingHorizontal: spacing[3],
             },
             entranceStyle,
           ]}
         >
-          {/* Back to the result screen; absent when a relaunch opened this step directly. */}
-          {navigation.canGoBack() ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              onPress={() => navigation.goBack()}
-              style={{
-                alignItems: "center",
-                borderRadius: radii.pill,
-                height: 44,
-                justifyContent: "center",
-                marginLeft: -10,
-                marginBottom: spacing[2],
-                width: 44,
-              }}
-            >
-              <AppSymbol name="back" color={palette.text} size={22} />
-            </Pressable>
-          ) : null}
-
-          {/* The last of the five onboarding steps: setup is not done until the account exists. */}
-          <View style={{ marginBottom: spacing[4] }}>
-            <OnboardingProgress step="account" />
-          </View>
-
           {/* Header with Bao */}
           <View
             style={{
               alignItems: "center",
               flexDirection: "row",
               gap: spacing[3],
-              marginBottom: spacing[6],
+              marginBottom: spacing[3],
             }}
           >
-            <Mascot pose="heart" size={64} />
+            <Mascot pose="heart" size={MASCOT_LINE_SIZE} />
             <View style={{ flex: 1 }}>
               <OnboardingHeader
                 title="Save your taste profile"
                 subtitle={
                   framing === "test"
                     ? "Create an account to keep your taste profile and the dishes picked for you."
-                    : "Create an account to keep your preferences and discover more."
+                    : "An account keeps your answers."
                 }
               />
             </View>
           </View>
+
+          {/* What the account keeps, in their own answers. */}
+          {recap.length > 0 ? (
+            <View
+              accessible
+              accessibilityLabel={`Your answers so far: ${recap.join(", ")}`}
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: spacing[1],
+                marginBottom: spacing[3],
+              }}
+            >
+              {recap.map((item, index) => (
+                <StaggeredEntrance key={item} index={index} stepMs={120} distance={12}>
+                  <Badge label={item} tone="orange" />
+                </StaggeredEntrance>
+              ))}
+            </View>
+          ) : null}
 
           {/* Tab switcher */}
           <SegmentedPillControl<Tab>
@@ -409,7 +451,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
             ]}
             value={tab}
             onChange={setTab}
-            style={{ marginBottom: spacing[6] }}
+            style={{ marginBottom: spacing[3] }}
           />
 
           {/* A provider shows only where it is enabled and allowed (authProviders.ts). */}
@@ -417,7 +459,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
             disabled={isBusy}
             divider="or"
             onPress={(provider) => void handleProvider(provider)}
-            spacingBelow={20}
+            spacingBelow={12}
           />
 
           {profileSync.failed ? (
@@ -434,40 +476,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
             {/* Keyed: the two forms must not share Controller instances, or typing on Sign in
                 after Create account would write into the sign-up form (useController keeps
                 the control it first registered with). */}
-            {!showPasswordForms ? (
-              <Fragment key={`code-${tab}`}>
-                {formError ? errorBanner : null}
-                <EmailCodeEntry
-                  screen="onboarding_auth"
-                  askName={tab === "signup"}
-                  initialEmail={
-                    tab === "signup" ? signUpForm.getValues("email") : loginForm.getValues("email")
-                  }
-                  initialName={signUpForm.getValues("displayName")}
-                  // With Supabase the auth listener tells a new account from a returning one; the
-                  // mock has none, so a created account is declared new here.
-                  onSignedIn={() =>
-                    finishAccount(
-                      "email",
-                      tab === "signup" && getConfiguredDataSource() !== "supabase",
-                    )
-                  }
-                  onUsePassword={({ email, displayName }) => {
-                    if (tab === "signup") {
-                      signUpForm.setValue("email", email);
-                      signUpForm.setValue("displayName", displayName);
-                    } else {
-                      loginForm.setValue("email", email);
-                    }
-                    setFormError(null);
-                    setPasswordChosen(true);
-                  }}
-                />
-                {tab === "signup" ? (
-                  <AuthTermsNotice prefix={AUTH_COPY.emailCode.termsPrefix} />
-                ) : null}
-              </Fragment>
-            ) : tab === "signup" ? (
+            {tab === "signup" ? (
               <Fragment key="signup">
                 <Controller
                   control={signUpForm.control}
@@ -482,6 +491,9 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                     />
                   )}
                 />
+                {usesHostedHandles ? (
+                  <SignupHandleField value={profileHandle} onChangeText={setHandleDraft} />
+                ) : null}
                 <Controller
                   control={signUpForm.control}
                   name="email"
@@ -587,9 +599,6 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                   )}
                 />
                 {formError ? errorBanner : null}
-                <AppText variant="bodySmall" tone="secondary">
-                  Your profile is public. People can see your reviews and the lists you make public.
-                </AppText>
                 <Button
                   label="Create account"
                   onPress={handleSignUp}
@@ -598,17 +607,9 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                   variant="primary"
                   style={{ marginTop: spacing[2] }}
                 />
-                {emailCodeFirst ? (
-                  <View style={{ alignItems: "center" }}>
-                    <AuthTextLink
-                      label={AUTH_COPY.emailCode.useCode}
-                      onPress={() => {
-                        setFormError(null);
-                        setPasswordChosen(false);
-                      }}
-                    />
-                  </View>
-                ) : null}
+                <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
+                  {AUTH_COPY.signUp.publicProfileNotice}
+                </AppText>
                 <AuthTermsNotice />
               </Fragment>
             ) : (
@@ -622,7 +623,10 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                       <Input
                         label={AUTH_COPY.login.emailLabel}
                         value={value}
-                        onChangeText={onChange}
+                        onChangeText={(next) => {
+                          setWrongPassword(false);
+                          onChange(next);
+                        }}
                         autoCapitalize="none"
                         autoCorrect={false}
                         keyboardType="default"
@@ -650,12 +654,15 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                   name="password"
                   rules={{ validate: (v) => validateRequired(v, "Password") }}
                   render={({ field: { onChange, value } }) => (
-                    <View style={{ gap: spacing[1] }}>
+                    <ReAnimated.View style={shakeStyle}>
                       <Input
                         ref={loginPasswordRef}
                         label={AUTH_COPY.login.passwordLabel}
                         value={value}
-                        onChangeText={onChange}
+                        onChangeText={(next) => {
+                          setWrongPassword(false);
+                          onChange(next);
+                        }}
                         secureTextEntry={!showPassword}
                         textContentType="password"
                         autoComplete="current-password"
@@ -694,10 +701,14 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                             )}
                           </Pressable>
                         }
-                        error={!!loginErrors.password}
-                        errorText={loginErrors.password?.message}
+                        error={wrongPassword || !!loginErrors.password}
+                        errorText={
+                          wrongPassword
+                            ? AUTH_COPY.login.invalidCredentialsToast
+                            : loginErrors.password?.message
+                        }
                       />
-                    </View>
+                    </ReAnimated.View>
                   )}
                 />
                 <Pressable
@@ -721,16 +732,8 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                   variant="primary"
                   style={{ marginTop: spacing[2] }}
                 />
-                {emailCodeFirst ? (
-                  <View style={{ alignItems: "center" }}>
-                    <AuthTextLink
-                      label={AUTH_COPY.emailCode.useCode}
-                      onPress={() => {
-                        setFormError(null);
-                        setPasswordChosen(false);
-                      }}
-                    />
-                  </View>
+                {offersProviders ? (
+                  <AuthTermsNotice prefix={AUTH_COPY.emailCode.termsPrefix} />
                 ) : null}
               </Fragment>
             )}

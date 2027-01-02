@@ -21,14 +21,17 @@ test("every account-creation form shows the Terms and Privacy notice", () => {
   assert.match(notice, /AUTH_COPY\.signUp\.termsPrefix/);
 
   assert.match(read("src/app/screens/auth/SignUpScreen.tsx"), /<AuthTermsNotice \/>/);
-  // The email-code form can create an account from Login too, so Login says "By continuing".
+  // Apple or Google can create an account from Login too, so Login says "By continuing".
   assert.match(
     read("src/app/screens/auth/LoginScreen.tsx"),
-    /<AuthTermsNotice(?:\s+prefix=\{AUTH_COPY\.emailCode\.termsPrefix\})?\s*\/>/,
+    /offersProviders \? \(?\s*<AuthTermsNotice prefix=\{AUTH_COPY\.emailCode\.termsPrefix\} \/>/,
   );
-  // The onboarding account step (code form and password form) is where most guests sign up.
+  // The onboarding account step (both tabs: a provider can create an account from Sign in) is where most guests sign up.
   const onboardingAuth = read("src/app/screens/onboarding/OnboardingAuthScreen.tsx");
-  assert.match(onboardingAuth, /<AuthTermsNotice prefix=\{AUTH_COPY\.emailCode\.termsPrefix\} \/>/);
+  assert.match(
+    onboardingAuth,
+    /offersProviders \? \(?\s*<AuthTermsNotice prefix=\{AUTH_COPY\.emailCode\.termsPrefix\} \/>/,
+  );
   assert.match(onboardingAuth, /label="Create account"[\s\S]*?<AuthTermsNotice \/>/);
 });
 

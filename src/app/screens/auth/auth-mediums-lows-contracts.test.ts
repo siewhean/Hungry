@@ -258,7 +258,7 @@ test("auth-M7/L7: server errors are one inline banner, and OnboardingAuth draws 
   assert.match(onboarding, /<AuthTermsNotice \/>/);
   assert.match(onboarding, /accessibilityRole="alert"/);
   assert.match(onboarding, /error=\{!!signUpErrors\.email\}/);
-  assert.match(onboarding, /error=\{!!loginErrors\.password\}/);
+  assert.match(onboarding, /error=\{wrongPassword \|\| !!loginErrors\.password\}/);
   assert.doesNotMatch(
     onboarding,
     /showToast\(\{ message: (WEAK_PASSWORD_MESSAGE|AUTH_COPY\.login\.genericErrorToast)/,

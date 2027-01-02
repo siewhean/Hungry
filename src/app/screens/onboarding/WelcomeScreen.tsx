@@ -6,7 +6,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
-import { Mascot } from "@/components/onboarding/Mascot";
+import { WelcomeTable } from "@/components/onboarding/WelcomeTable";
 import { AppSymbol, AppText, Button, type AppSymbolName } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { clearPendingDishSave } from "@/features/auth/pendingDishSave";
@@ -18,9 +18,9 @@ import { useConsentStore } from "@/store/useConsentStore";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useLocationStore } from "@/store/useLocationStore";
 import { useProfileStore } from "@/store/useProfileStore";
-import { SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
 import { useSessionStore } from "@/store/useSessionStore";
 import { useHungryTheme } from "@/theme";
+import { GuestAreaChoice } from "./GuestAreaChoice";
 import { trackOnboardingStepViewed } from "./OnboardingProgress";
 import type { OnboardingStackParamList } from "./OnboardingStack";
 
@@ -42,11 +42,9 @@ export function WelcomeScreen({ navigation, route }: Props) {
     setChoosingArea(true);
     navigation.setParams({ lookAround: undefined });
   }, [lookAround, navigation]);
-  const [areaId, setAreaId] = useState("jurong-west");
-  const [budget, setBudget] = useState<number>();
   const insets = useSafeAreaInsets();
   const setReturningAccountIntent = useSessionStore((state) => state.setReturningAccountIntent);
-  const { height: SCREEN_H } = useWindowDimensions();
+  const { height: SCREEN_H, width: SCREEN_W } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
 
@@ -85,72 +83,17 @@ export function WelcomeScreen({ navigation, route }: Props) {
   };
 
   if (choosingArea) {
-    const chooseArea = () => {
-      const area = SORTED_SINGAPORE_AREAS.find(({ id }) => id === areaId);
-      if (!area) return;
-      useLocationStore.getState().setManualSelection(area.name, area.coordinate);
-      useProfileStore.getState().setMaxDishBudget(budget, { surface: "onboarding" });
-      const answers = useOnboardingAnswersStore.getState();
-      if (!answers.usualAreaIds.includes(area.id)) answers.toggleUsualArea(area.id);
-      useSessionStore.getState().startGuestBrowsing();
-    };
     return (
-      <View
-        style={{
-          flex: 1,
-          backgroundColor: palette.bg,
-          paddingHorizontal: spacing[4],
-          paddingTop: insets.top + spacing[4],
-          paddingBottom: insets.bottom + spacing[4],
-          gap: spacing[3],
+      <GuestAreaChoice
+        onBack={() => setChoosingArea(false)}
+        onChoose={(area, budget) => {
+          useLocationStore.getState().setManualSelection(area.name, area.coordinate);
+          useProfileStore.getState().setMaxDishBudget(budget, { surface: "onboarding" });
+          const answers = useOnboardingAnswersStore.getState();
+          if (!answers.usualAreaIds.includes(area.id)) answers.toggleUsualArea(area.id);
+          useSessionStore.getState().startGuestBrowsing();
         }}
-      >
-        <Button label="Back" variant="ghost" onPress={() => setChoosingArea(false)} />
-        <AppText variant="h2" accessibilityRole="header">
-          Where would you like to eat?
-        </AppText>
-        <ScrollView accessibilityRole="radiogroup">
-          {SORTED_SINGAPORE_AREAS.map(({ id, name }) => (
-            <Pressable
-              key={id}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: id === areaId }}
-              onPress={() => setAreaId(id)}
-              style={{ minHeight: 44, justifyContent: "center", paddingHorizontal: spacing[2] }}
-            >
-              <AppText tone={id === areaId ? "default" : "secondary"}>
-                {id === areaId ? `✓ ${name}` : name}
-              </AppText>
-            </Pressable>
-          ))}
-        </ScrollView>
-        <AppText variant="bodyBold">Price per dish</AppText>
-        <View
-          accessibilityRole="radiogroup"
-          accessibilityLabel="Price per dish"
-          style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[2] }}
-        >
-          {[
-            { label: "Any price", value: undefined },
-            { label: "Up to S$5", value: 5 },
-          ].map(({ label, value }) => (
-            <Pressable
-              key={label}
-              accessibilityRole="radio"
-              accessibilityLabel={label}
-              accessibilityState={{ checked: budget === value }}
-              aria-checked={budget === value}
-              onPress={() => setBudget(value)}
-              style={{ minHeight: 44, paddingHorizontal: spacing[2], justifyContent: "center" }}
-            >
-              <AppText tone={budget === value ? "accent" : "secondary"}>
-                {budget === value ? `✓ ${label}` : label}
-              </AppText>
-            </Pressable>
-          ))}
-        </View>
-        <Button label="Continue" onPress={chooseArea} />
-      </View>
+      />
     );
   }
 
@@ -162,42 +105,31 @@ export function WelcomeScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           flexGrow: 1,
-          paddingTop: insets.top + 24,
+          paddingTop: insets.top + 12,
           paddingBottom: 16,
           paddingHorizontal: 28,
         }}
       >
         <Animated.View style={entrance}>
-          {/* Header Bao mascot + wordmark */}
-          <View style={{ alignItems: "center", marginTop: SCREEN_H * 0.03 }}>
-            <Mascot
-              pose="wave"
-              size={118}
-              showAura
-              testID="welcome-bao-mascot"
-              accessibilityLabel="Bao, your Hungry guide"
-            />
-            <AppText variant="h3" style={{ letterSpacing: -0.2, marginTop: spacing[2] }}>
-              Hungry
-            </AppText>
-            <AppText variant="bodySmall" tone="secondary" style={{ marginTop: spacing[1] }}>
-              {"Singapore's dish-first food app"}
+          {/* Bao at a turning table of dishes, then the name */}
+          <View style={{ alignItems: "center" }}>
+            <WelcomeTable size={Math.min(SCREEN_W - 40, SCREEN_H * 0.32)} />
+            <AppText
+              variant="bodySmall"
+              tone="secondary"
+              style={{ marginTop: spacing[2], textAlign: "center" }}
+            >
+              {"Hungry, Singapore's dish-first food app"}
             </AppText>
           </View>
 
           {/* Headline */}
-          <View style={{ marginTop: SCREEN_H * 0.06 }}>
-            <AppText
-              variant="display"
-              accessibilityRole="header"
-              style={{ marginBottom: spacing[2.5] }}
-            >
-              {"Find the dish.\nNot just the\nrestaurant."}
-            </AppText>
-          </View>
+          <AppText variant="display" accessibilityRole="header" style={{ marginTop: spacing[3] }}>
+            {"Find the dish.\nNot just the restaurant."}
+          </AppText>
 
           {/* Value props */}
-          <View style={{ marginTop: spacing[6], gap: spacing[3] }}>
+          <View style={{ marginTop: spacing[4], gap: spacing[2] }}>
             {VALUE_PROPS.map((item) => (
               <View
                 key={item.text}

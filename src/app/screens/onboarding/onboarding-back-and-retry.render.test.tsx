@@ -145,7 +145,7 @@ test("a hearted dish still counts when the budget asked afterwards leaves it out
 
 test("meal times promises picks for lunch and dinner only", async () => {
   const view = await renderScreen(OnboardingMealTimesScreen, { name: "OnboardingMealTimes" });
-  assert.match(view.text(), /I can send lunch and dinner picks about 45 minutes before/);
+  assert.match(view.text(), /I can send a lunch or dinner pick about 45 minutes before/);
 });
 
 test("usual areas opened from Settings change on Save, not on Back", async () => {
@@ -229,7 +229,7 @@ test("use my current location stays on the picker when the phone finds no fix", 
   assert.equal(view.navigation.calls.at(-1)?.method, "navigate");
 });
 
-test("while the phone looks for a fix, an area cannot be picked and Back is not undone", async () => {
+test("while the phone looks for a fix, Back is not undone", async () => {
   let found!: (granted: boolean) => void;
   useLocationStore.setState({
     manualLocation: undefined,
@@ -242,8 +242,7 @@ test("while the phone looks for a fix, an area cannot be picked and Back is not 
     name: "LocationPermission",
     navigation,
   });
-  await view.press(view.findByText("Allow location"));
-  await view.press(view.findByText("Pick my area instead"));
+  await view.press(view.findByText("Continue"));
   assert.equal(navigation.calls.length, 0);
   await view.press(view.findByLabel("Back to welcome"));
   focused = false;

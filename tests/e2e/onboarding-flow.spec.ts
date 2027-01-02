@@ -34,7 +34,7 @@ async function startOnboarding(page: Page) {
   // The one-time analytics question comes first; either answer moves on.
   await expect(page.getByRole("heading", { name: "Help improve Hungry?" })).toBeVisible();
   await page.getByRole("button", { name: "Don't share" }).click();
-  await page.getByRole("button", { name: "Allow location" }).click();
+  await page.getByRole("button", { name: "Continue" }).click();
   await expect(progressLabel(page)).toHaveAttribute("aria-label", /Step 2 of 5/);
 }
 
@@ -162,9 +162,8 @@ test("an account made after the quiz lands on Home with the diner's picks or a w
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: /^(Start exploring|Save my picks)$/ }).click();
 
-  // The account step is the fifth of five and leads with an emailed code; this run uses the password form.
+  // The account step is the fifth of five.
   await expect(page.getByRole("progressbar", { name: "Step 5 of 5" })).toBeVisible();
-  await page.getByRole("button", { name: "Use a password instead" }).click();
   await page.getByLabel("Name shown on your reviews").fill("Mei");
   await page
     .getByLabel("Email address", { exact: true })

@@ -20,6 +20,7 @@ test("the semantic helpers are gentle: light, soft or selection, with success on
     "confirmHaptic",
     "successHaptic",
     "warnHaptic",
+    "errorHaptic",
   ]) {
     assert.match(source, new RegExp(`export function ${name}\\(`));
   }
@@ -44,6 +45,7 @@ test("one tap plays once, a second right after is dropped, and the switch turns 
     haptics.confirmHaptic,
     haptics.successHaptic,
     haptics.warnHaptic,
+    haptics.errorHaptic,
   ];
   const playEachTwice = () => {
     playedHaptics.length = 0;
@@ -62,6 +64,7 @@ test("one tap plays once, a second right after is dropped, and the switch turns 
       "impact:soft",
       "notification:success",
       "notification:warning",
+      "notification:error",
     ]);
     useUIStore.setState({ hapticFeedbackEnabled: false });
     assert.deepEqual(playEachTwice(), []);

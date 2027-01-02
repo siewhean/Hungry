@@ -19,6 +19,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Check } from "@/components/ui/appSymbolIcons";
 
 import { Mascot } from "@/components/onboarding/Mascot";
+import { MASCOT_LINE_SIZE } from "@/components/onboarding/MascotLine";
+import { OnboardingTopBar } from "@/components/onboarding/OnboardingTopBar";
 import { NoDishPhoto } from "@/components/dish/NoDishPhoto";
 import { AccessibleImage, Button, AppText } from "@/components/ui";
 import { FEATURE_FLAGS } from "@/constants/featureFlags";
@@ -274,7 +276,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
   );
   const CardSeparator = useCallback(() => <View style={{ width: CARD_GAP }} />, [CARD_GAP]);
   const accessibilityFooterReserve = Math.ceil(Math.max(fontScale - 1, 0) * 96);
-  const actionFooterBottomPadding = ONBOARDING_ACTIONS_BOTTOM_PADDING + spacing[2];
+  const actionFooterBottomPadding = ONBOARDING_ACTIONS_BOTTOM_PADDING;
 
   // The single place the carousel is positioned: the saved answer's card (or the middle one),
   // when the step, the width or the phase changes. The answer itself is read from a ref so a
@@ -457,19 +459,13 @@ export function TasteQuizScreen({ navigation, route }: Props) {
   // from Profile has no steps, so it keeps the plain counter.
   const progressBlock =
     flowMode === "onboarding" ? (
-      <View style={{ paddingHorizontal: spacing[3] }}>
-        <OnboardingProgress
-          step="taste"
-          subProgress={inDietaryStep ? 1 : (step + 1) / totalSteps}
-          detail={inDietaryStep ? undefined : `Question ${step + 1} of ${questionCount}`}
-        />
-      </View>
+      <OnboardingProgress
+        step="taste"
+        subProgress={inDietaryStep ? 1 : (step + 1) / totalSteps}
+        detail={inDietaryStep ? undefined : `Question ${step + 1} of ${questionCount}`}
+      />
     ) : (
-      <AppText
-        variant="bodySmall"
-        tone="muted"
-        style={{ paddingHorizontal: spacing[3], textAlign: "center" }}
-      >
+      <AppText variant="bodySmall" tone="muted">
         {inDietaryStep ? "Dietary needs" : `Question ${step + 1} of ${questionCount}`}
       </AppText>
     );
@@ -480,7 +476,7 @@ export function TasteQuizScreen({ navigation, route }: Props) {
         <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
           <Mascot
             pose={inDietaryStep ? "clipboard" : "thinking"}
-            size={56}
+            size={MASCOT_LINE_SIZE}
             reactionKey={inDietaryStep ? undefined : tastePicks}
           />
           <View style={{ flex: 1 }}>
@@ -507,23 +503,8 @@ export function TasteQuizScreen({ navigation, route }: Props) {
       style={{ backgroundColor: palette.bg, flex: 1, overflow: "hidden" }}
       edges={["top", "left", "right", "bottom"]}
     >
-      <View style={{ flex: 1, overflow: "hidden", paddingTop: spacing[3] }}>
-        <View style={{ alignItems: "center", flexDirection: "row", paddingHorizontal: spacing[2] }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-            onPress={handleHeaderBack}
-            style={{
-              alignItems: "center",
-              borderRadius: radii.pill,
-              height: 44,
-              justifyContent: "center",
-              width: 44,
-            }}
-          >
-            <AppSymbol name="back" size={22} weight="medium" color={palette.text} />
-          </Pressable>
-        </View>
+      <View style={{ flex: 1, overflow: "hidden" }}>
+        <OnboardingTopBar onBack={handleHeaderBack}>{progressBlock}</OnboardingTopBar>
         {inDietaryStep ? (
           // One scroll for the whole step: at large text sizes the heading and the chips
           // scroll together, so the budget below them is never out of reach.
@@ -540,7 +521,6 @@ export function TasteQuizScreen({ navigation, route }: Props) {
               paddingTop: spacing[2],
             }}
           >
-            {progressBlock}
             {headingBlock}
             <DietaryStep
               selected={dietaryPreferences}
@@ -566,7 +546,6 @@ export function TasteQuizScreen({ navigation, route }: Props) {
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{ flexGrow: 1, gap: spacing[3], paddingTop: spacing[2] }}
           >
-            {progressBlock}
             {headingBlock}
             <Animated.View
               accessibilityRole={useTiles ? undefined : "radiogroup"}

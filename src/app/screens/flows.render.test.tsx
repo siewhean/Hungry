@@ -6,28 +6,20 @@ import test, { afterEach, beforeEach } from "node:test";
 
 import { ForgotPasswordScreen } from "@/app/screens/auth/ForgotPasswordScreen";
 import { LoginScreen } from "@/app/screens/auth/LoginScreen";
-import { clearExperimentOverrides, setExperimentOverride } from "@/lib/experiments/experiments";
 import { getHungryService } from "@/lib/services/serviceProvider";
 import { useSessionStore } from "@/store/useSessionStore";
 import { cleanup, createFakeNavigation, renderScreen, type RenderResult } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 
-// These tests drive the password form; the emailed-code default has its own tests.
-beforeEach(() => {
-  setExperimentOverride("auth_email_code_first_v1", "control");
-  return enterScenario("guest");
-});
-afterEach(async () => {
-  await cleanup();
-  clearExperimentOverrides();
-});
+beforeEach(() => enterScenario("guest"));
+afterEach(cleanup);
 
 const inputs = (view: RenderResult) =>
   Array.from(view.container.ownerDocument.querySelectorAll("input")) as HTMLInputElement[];
 
 test("ForgotPasswordScreen asks for an email, rejects a bad one, then says to check the inbox", async () => {
   const view = await renderScreen(ForgotPasswordScreen as never, { name: "ForgotPassword" });
-  assert.match(view.text(), /Enter your email address/);
+  assert.match(view.text(), /We'll email you a link and a code/);
 
   await view.press(view.findByText("Send reset link"));
   assert.match(view.text(), /Email is required/);
@@ -52,7 +44,7 @@ test("ForgotPasswordScreen goes back to sign in", async () => {
     name: "ForgotPassword",
     navigation,
   });
-  await view.press(view.findByText("Back to sign in"));
+  await view.press(view.findByLabel("Back to sign in"));
   assert.deepEqual(
     navigation.calls.map((call) => call.method),
     ["goBack"],

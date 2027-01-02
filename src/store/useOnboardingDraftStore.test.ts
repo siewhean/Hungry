@@ -80,7 +80,6 @@ test("only steps after Welcome can be resumed, in flow order", () => {
     [
       "OnboardingName",
       "LocationPermission",
-      "OnboardingAreas",
       "OnboardingMealTimes",
       "OnboardingPalateIntro",
       "TasteQuiz",
@@ -95,4 +94,10 @@ test("only steps after Welcome can be resumed, in flow order", () => {
       "TasteProfileResult",
     ],
   );
+});
+
+test("a run saved on the old areas page carries on at meal times, which now asks about areas", () => {
+  useOnboardingDraftStore.getState().rememberRoute("OnboardingAreas" as never);
+  assert.equal(getFreshOnboardingDraft()?.route, "OnboardingMealTimes");
+  useOnboardingDraftStore.getState().clearDraft();
 });

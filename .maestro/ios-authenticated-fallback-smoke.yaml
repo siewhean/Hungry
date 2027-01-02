@@ -31,7 +31,6 @@ appId: ${APP_ID}
     when:
       visible: "Sign in to Hungry"
     commands:
-      - tapOn: "Use a password instead"
       - tapOn: "Email address"
       - inputText: "${STAGING_EMAIL}"
       - tapOn: "Password"

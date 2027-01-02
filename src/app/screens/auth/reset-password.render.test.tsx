@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
-import { EmailCodeEntry } from "@/app/screens/auth/EmailCodeEntry";
 import { ForgotPasswordScreen } from "@/app/screens/auth/ForgotPasswordScreen";
 import { ResetPasswordScreen } from "@/app/screens/auth/ResetPasswordScreen";
 import {
@@ -233,25 +232,4 @@ test("Forgot password keeps the address while its code is checked", async () => 
   await view.settle();
   await view.press(view.findByLabel("Use a different email"));
   assert.match(view.text(), /Send reset link/);
-});
-
-test("the sign-in code step keeps the address while its code is checked", async () => {
-  const check = deferred();
-  stubAuth({ signInWithEmailCode: async () => undefined, verifyEmailCode: () => check.promise });
-  const view = await render(
-    createElement(EmailCodeEntry, {
-      screen: "login",
-      askName: false,
-      initialEmail: "mei@example.sg",
-      onSignedIn: () => undefined,
-    }),
-  );
-  await view.press(view.findByText("Email me a code"));
-  await view.type(inputs(view)[0], "12345678");
-  await view.press(view.findByLabel(/^Wrong email/));
-  assert.match(view.text(), /mei@example\.sg/);
-  check.reject(Object.assign(new Error("wrong"), { code: "otp_expired" }));
-  await view.settle();
-  await view.press(view.findByLabel(/^Wrong email/));
-  assert.ok(view.findByText("Email me a code"));
 });

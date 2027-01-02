@@ -55,7 +55,6 @@ export function OnboardingPriceScreen({ navigation }: Props) {
       footer={<Button label="Continue" onPress={next} />}
     >
       <MascotLine
-        small
         pose="clipboard"
         lineId="price"
         reactionKey={value}

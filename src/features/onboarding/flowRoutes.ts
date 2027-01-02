@@ -2,13 +2,13 @@ import { FEATURE_FLAGS } from "@/constants/featureFlags";
 import type { OnboardingFlowScreen } from "./onboardingFlow";
 
 /**
- * The 15 routes of the default first-run flow, in progress order.
+ * The 14 routes of the default first-run flow, in progress order. OnboardingAreas is not one of
+ * them: the area is chosen on the meal times page, and Settings opens the areas page on its own.
  */
 export const SLIDER_FLOW_ROUTES = [
   "OnboardingWelcome",
   "OnboardingName",
   "LocationPermission",
-  "OnboardingAreas",
   "OnboardingMealTimes",
   "OnboardingPalateIntro",
   "DietaryPreferences",
@@ -66,7 +66,6 @@ const SCREEN_OF_ROUTE: Record<SliderFlowRoute, OnboardingFlowScreen> = {
   OnboardingWelcome: "splash",
   OnboardingName: "name",
   LocationPermission: "location",
-  OnboardingAreas: "areas",
   OnboardingMealTimes: "meal-times",
   OnboardingPalateIntro: "palate-intro",
   DietaryPreferences: "dietary",

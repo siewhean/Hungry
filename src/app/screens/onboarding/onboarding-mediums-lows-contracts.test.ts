@@ -186,7 +186,7 @@ test("M8: Welcome, Location and the quiz scroll instead of clipping at large tex
   assert.match(welcome(), /<ScrollView[\s\S]*flexGrow: 1[\s\S]*<\/ScrollView>[\s\S]*Get started/);
   assert.match(
     location(),
-    /<ScrollView[\s\S]*<FeatureCard[\s\S]*<\/ScrollView>[\s\S]*Allow location/,
+    /<ScrollView[\s\S]*<FeatureCard[\s\S]*<\/ScrollView>[\s\S]*label="Continue"/,
   );
   // The taste phase of the quiz scrolls; its footer buttons stay outside the scroller.
   assert.match(
@@ -228,10 +228,10 @@ test("L5, L6: location copy is honest, the icon is neutral, and a blocked permis
   assert.doesNotMatch(source, /palate/);
   assert.match(
     source,
-    /We use your location to show stalls near you\. You can change it anytime\./,
+    /We use your location to show stalls near you\. If you say no, you can pick an area instead\./,
   );
   assert.doesNotMatch(source, /Clock3|errorSoft/);
-  assert.match(source, /icon: "rating" as AppSymbolName,\s*iconTone: "textSecondary"/);
+  assert.match(source, /<AppSymbol name=\{icon\} color=\{palette\.textSecondary\}/);
   assert.match(
     read("src/components/ui/AppSymbol.tsx"),
     /rating: \{ ios: "star.fill", lucide: Star/,
@@ -250,7 +250,7 @@ test("L5, L6: location copy is honest, the icon is neutral, and a blocked permis
 
 test("L7: the quiz has a visible back arrow on every question", () => {
   const source = quiz();
-  assert.match(source, /accessibilityLabel="Back"\s*onPress=\{handleHeaderBack\}/);
+  assert.match(source, /<OnboardingTopBar onBack=\{handleHeaderBack\}>/);
   assert.match(source, /const handleHeaderBack = \(\) => \{/);
 });
 
@@ -263,8 +263,11 @@ test("L8: back buttons are 44 points and area rows at least 48", () => {
   assert.match(glass, /width: resolvedSize, height: resolvedSize/);
   assert.match(read("src/theme/tokens.ts"), /touchTarget: 44,/);
   assert.match(picker(), /height: 44,[\s\S]{0,60}width: 44,/);
-  for (const source of [location(), openness()])
-    assert.match(source, /<CircularGlassButton\s+icon="back"/);
+  for (const source of [location(), openness()]) assert.match(source, /<OnboardingTopBar\s+/);
+  assert.match(
+    read("src/components/onboarding/OnboardingTopBar.tsx"),
+    /<CircularGlassButton\s+icon="back"/,
+  );
   for (const source of [location(), picker(), openness()]) {
     assert.doesNotMatch(source, /height: 40,/);
   }
@@ -275,9 +278,11 @@ test("L9: choices are radios in a group, headings are headers, the illustration 
   // The picker is a search box with result rows now, not a radio list of areas.
   assert.match(picker(), /accessibilityLabel=\{`Choose \$\{result\.title\}`\}/);
   assert.match(location(), /<OnboardingHeader/);
-  const illustration = location().match(/<Mascot[\s\S]*?\/>/)?.[0] ?? "";
-  assert.match(illustration, /pose="clipboard"/);
-  assert.doesNotMatch(illustration, /accessibilityLabel/);
+  assert.match(location(), /<NearbyRings size=/);
+  assert.match(
+    read("src/components/onboarding/NearbyRings.tsx"),
+    /importantForAccessibility="no-hide-descendants"/,
+  );
   assert.match(
     read("src/components/mascot/BaoMascot.tsx"),
     /accessible=\{Boolean\(accessibilityLabel\)\}/,
