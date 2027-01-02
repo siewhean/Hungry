@@ -181,6 +181,7 @@
     "src/features/onboarding/tasteSliderStops.ts": 96.8,
     "src/features/onboarding/typedLines.ts": 100,
     "src/features/onboarding/typewriter.ts": 97.6,
+    "src/features/onboarding/usualArea.ts": 92,
     "src/features/passport/nextStamp.ts": 100,
     "src/features/passport/stampHistory.ts": 98.7,
     "src/features/passport/stampMatching.ts": 98.6,

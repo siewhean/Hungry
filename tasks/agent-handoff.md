@@ -590,3 +590,9 @@ Append a short entry when starting, after meaningful changes or verification, an
 - **Changes** — Emailed sign-in code removed from every account form; wrong-password help; onboarding header, Location, guest area, laksa, account recap. New: `WrongPasswordHelp`, `GuestAreaChoice`, `OnboardingTopBar`, `accountRecap`.
 - **Evidence** — See `tasks/verification.md`.
 - **Remaining** — sh's review and merge; a check on a real iPhone; the PostHog flag `auth_email_code_first_v1` can be archived.
+
+### 2027-01-02 17:45 SGT · LOGIN-ONBOARDING-202701 · Claude · complete (pull request 363 updated)
+- **Branch and checkout** — `claude/project-thread-874hmo`, cloud checkout.
+- **Changes** — New pictures in `src/components/onboarding/` (`WelcomeTable`, `NearbyRings`, `MealTable`, `SampleNotification`, `PhonePreview`, `HeatBar`, `PickedPlates`, `PlateFan`, `DishesToBao`, built on `Plate` and `Landing`). `OnboardingAreas` left first run and is a Settings page only; a draft saved on it resumes at meal times. `suggestUsualArea` fills the area from the location step. `errorHaptic` and `useShake` added; `WrongPasswordHelp` removed.
+- **Evidence** — See `tasks/verification.md`.
+- **Remaining** — sh's review and merge; haptics and smoothness on a real iPhone.

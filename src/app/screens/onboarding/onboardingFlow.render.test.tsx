@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import test, { afterEach, beforeEach } from "node:test";
 
 import { getPendingDishSaveIds, clearPendingDishSave } from "@/features/auth/pendingDishSave";
-import { getDiscoverReadArgs } from "@/features/discover/discoverReadArgs";
 import { MIN_GRID_LIKES, SWIPE_SIZE } from "@/features/onboarding/onboardingDeck";
 import { resetTypedLines } from "@/features/onboarding/typedLines";
 import { clearTrackedAnalyticsEvents, getTrackedAnalyticsEvents } from "@/lib/analytics";
@@ -72,28 +71,21 @@ test("the name screen greets as Bao, keeps Continue off until a name is typed, a
   await view.unmount();
 });
 
-test("the areas screen takes three areas and says so when a fourth is tapped", async () => {
-  const view = await renderScreen(OnboardingAreasScreen, { name: "OnboardingAreas" });
-  for (const area of ["Tampines", "Orchard", "Bishan"]) {
+test("Settings: the areas page takes three areas, says so at a fourth, and saves", async () => {
+  const view = await renderScreen(OnboardingAreasScreen, {
+    name: "OnboardingAreas",
+    params: { mode: "settings" },
+  });
+  for (const area of ["Tampines", "Orchard", "Bishan", "Woodlands"]) {
     await view.press(view.findByText(area));
   }
-  assert.equal(useOnboardingAnswersStore.getState().usualAreaIds.length, 3);
-  await view.press(view.findByText("Woodlands"));
-  assert.equal(useOnboardingAnswersStore.getState().usualAreaIds.length, 3);
-  assert.match(view.text(), /Pick up to 3/);
-  await view.press(view.findByText("Continue"));
-  assert.equal(useLocationStore.getState().manualLocation, "Tampines");
-  assert.equal(
-    getDiscoverReadArgs({
-      permission: "denied",
-      currentLocation: { latitude: 1.2813, longitude: 103.8458 },
-      manualCoordinate: undefined,
-      manualLocation: undefined,
-      usualAreaIds: ["tampines"],
-    }).areaName,
-    "Tampines",
-  );
-  assert.deepEqual(lastNavigate(view), ["OnboardingMealTimes"]);
+  assert.match(view.text(), /Pick up to 3\. Tap one to swap it\./);
+  await view.press(view.findByText("Save"));
+  assert.deepEqual(useOnboardingAnswersStore.getState().usualAreaIds, [
+    "tampines",
+    "orchard",
+    "bishan",
+  ]);
   await view.unmount();
 });
 
@@ -103,7 +95,48 @@ test("the meal-times screen saves the picked meals with their times", async () =
   await view.press(view.findByLabel("Lunch at 12:30 pm"));
   await view.press(view.findByText("Continue"));
   assert.deepEqual(useOnboardingAnswersStore.getState().mealTimes, { lunch: "12:30" });
+  assert.deepEqual(useOnboardingAnswersStore.getState().usualAreaIds, [], "no place was known");
   assert.deepEqual(lastNavigate(view), ["OnboardingPalateIntro"]);
+  await view.unmount();
+});
+
+test("the sample notification names the area picked on the location step, and Continue keeps it", async () => {
+  useLocationStore
+    .getState()
+    .setManualSelection("Tampines", { latitude: 1.3536, longitude: 103.9445 });
+  const view = await renderScreen(OnboardingMealTimesScreen, { name: "OnboardingMealTimes" });
+  assert.doesNotMatch(view.text(), /A dish for/, "nothing to show before a meal is picked");
+  await view.press(view.findByLabel("Meal Lunch"));
+  assert.match(view.text(), /A dish for lunch near Tampines, picked for your taste\./);
+  await view.press(view.findByLabel("Meal Dinner"));
+  assert.match(view.text(), /A dish for dinner near Tampines/);
+  await view.press(view.findByText("Continue"));
+  assert.deepEqual(useOnboardingAnswersStore.getState().usualAreaIds, ["tampines"]);
+  await view.unmount();
+});
+
+test("breakfast sends no notification, so no area is asked for or kept", async () => {
+  useLocationStore
+    .getState()
+    .setManualSelection("Tampines", { latitude: 1.3536, longitude: 103.9445 });
+  const view = await renderScreen(OnboardingMealTimesScreen, { name: "OnboardingMealTimes" });
+  await view.press(view.findByLabel("Meal Breakfast"));
+  assert.equal(view.findByText("Change area"), null);
+  await view.press(view.findByText("Continue"));
+  assert.deepEqual(useOnboardingAnswersStore.getState().usualAreaIds, []);
+  await view.unmount();
+});
+
+test("without a location, the area chosen beside the notification becomes the area Home uses", async () => {
+  const view = await renderScreen(OnboardingMealTimesScreen, { name: "OnboardingMealTimes" });
+  await view.press(view.findByLabel("Meal Lunch"));
+  await view.press(view.findByText("Choose where you eat"));
+  await view.press(view.findByLabel("Area Tampines"));
+  await view.press(view.findByLabel("Area Orchard"));
+  assert.match(view.text(), /near Tampines or Orchard/);
+  await view.press(view.findByText("Continue"));
+  assert.deepEqual(useOnboardingAnswersStore.getState().usualAreaIds, ["tampines", "orchard"]);
+  assert.equal(useLocationStore.getState().manualLocation, "Tampines");
   await view.unmount();
 });
 

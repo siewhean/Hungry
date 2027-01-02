@@ -8,7 +8,6 @@ import { hungryPersistStorage } from "./persistStorage";
 export const ONBOARDING_RESUME_ROUTES = [
   "OnboardingName",
   "LocationPermission",
-  "OnboardingAreas",
   "OnboardingMealTimes",
   "OnboardingPalateIntro",
   "TasteQuiz",
@@ -90,5 +89,7 @@ export function getFreshOnboardingDraft(now: number = Date.now()): {
   const { route, savedAt, quiz, dietary } = useOnboardingDraftStore.getState();
   if (!route || savedAt === null) return null;
   if (now - savedAt > ONBOARDING_DRAFT_TTL_MS) return null;
-  return { route, quiz, dietary };
+  // The areas page became part of the meal times page; a run saved on it carries on there.
+  const resumed = (route as string) === "OnboardingAreas" ? "OnboardingMealTimes" : route;
+  return { route: resumed, quiz, dietary };
 }

@@ -2,6 +2,7 @@ import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Controller, useForm } from "react-hook-form";
 import { Pressable, View, type TextInput } from "react-native";
 import { useEffect, useRef, useState } from "react";
+import Animated from "react-native-reanimated";
 
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import {
@@ -21,6 +22,9 @@ import { getAuthErrorCode, isUnexpectedAuthError } from "@/features/auth/authErr
 import { useSignedInProfileSync } from "@/features/auth/useSignedInProfileSync";
 import { warmHomeFeed } from "@/features/discover/warmHomeFeed";
 import { warmReviewFeed } from "@/features/review/warmReviewFeed";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { errorHaptic } from "@/lib/haptics";
+import { useShake } from "@/lib/motion/uiMotion";
 import { reportError } from "@/lib/monitoring/reportError";
 import { validateEmail, validateRequired } from "@/features/auth/validation";
 import { getHungryService } from "@/lib/services/serviceProvider";
@@ -36,7 +40,6 @@ import { AuthTermsNotice } from "./AuthTermsNotice";
 import { AuthTextLink } from "./AuthTextLink";
 import { EmailSuggestionHint, useEmailSuggestion } from "./EmailSuggestion";
 import { ProfileSyncFailureBanner } from "./ProfileSyncFailureBanner";
-import { WrongPasswordHelp } from "./WrongPasswordHelp";
 import { AUTH_EYE_BUTTON_STYLE } from "./authEyeButton";
 import { AUTH_COPY, getProviderErrorMessage, type AuthProvider } from "./authCopy";
 import { getAuthErrorLogContext, getLoginErrorMessage } from "./authErrors";
@@ -71,7 +74,10 @@ export function LoginScreen({ navigation, route }: Props) {
   // Inline copy of the last server error, so it is not only a passing toast.
   const [formError, setFormError] = useState<string | null>(null);
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  // The pair was refused. Shown on the password field itself and cleared by the next keystroke.
   const [wrongPassword, setWrongPassword] = useState(false);
+  const [refusals, setRefusals] = useState(0);
+  const shakeStyle = useShake(useReduceMotion(), refusals);
   const emailSuggestion = useEmailSuggestion();
 
   const {
@@ -135,11 +141,15 @@ export function LoginScreen({ navigation, route }: Props) {
       console.warn("[auth] Email sign-in failed", getAuthErrorLogContext(err));
       if (isUnexpectedAuthError(err)) reportError(err, { flow: "sign_in", provider: "email" });
       const code = getAuthErrorCode(err);
-      const message = getLoginErrorMessage(err);
       if (code === "email_not_confirmed") setUnconfirmedEmail(values.email);
-      if (code === "invalid_credentials") setWrongPassword(true);
+      if (code === "invalid_credentials") {
+        errorHaptic();
+        setWrongPassword(true);
+        setRefusals((count) => count + 1);
+        return;
+      }
       // The inline banner is the one announcement; a toast on top would read twice.
-      setFormError(message);
+      setFormError(getLoginErrorMessage(err));
     }
   });
 
@@ -266,6 +276,7 @@ export function LoginScreen({ navigation, route }: Props) {
                   value={value}
                   onChangeText={(next) => {
                     emailSuggestion.clear();
+                    setWrongPassword(false);
                     onChange(next);
                   }}
                   onBlur={() => {
@@ -297,58 +308,67 @@ export function LoginScreen({ navigation, route }: Props) {
               }}
               render={({ field: { onChange, value } }) => (
                 <View style={{ gap: spacing[1] }}>
-                  <Input
-                    ref={passwordRef}
-                    label={AUTH_COPY.login.passwordLabel}
-                    secureTextEntry={!showPassword}
-                    textContentType="password"
-                    autoComplete="current-password"
-                    returnKeyType="go"
-                    onSubmitEditing={() => void handleLogin()}
-                    value={value}
-                    onChangeText={onChange}
-                    leftIcon={
-                      <AppSymbol
-                        name="password"
-                        color={palette.textMuted}
-                        size={18}
-                        weight="regular"
-                      />
-                    }
-                    rightIcon={
-                      <Pressable
-                        accessible
-                        accessibilityRole="button"
-                        accessibilityLabel={showPassword ? "Hide password" : "Show password"}
-                        accessibilityHint={
-                          showPassword
-                            ? "Hides the password characters"
-                            : "Shows the password characters"
-                        }
-                        onPress={() => setShowPassword((current) => !current)}
-                        hitSlop={8}
-                        style={AUTH_EYE_BUTTON_STYLE}
-                      >
-                        {showPassword ? (
-                          <AppSymbol
-                            name="hidePassword"
-                            color={palette.textMuted}
-                            size={18}
-                            weight="regular"
-                          />
-                        ) : (
-                          <AppSymbol
-                            name="showPassword"
-                            color={palette.textMuted}
-                            size={18}
-                            weight="regular"
-                          />
-                        )}
-                      </Pressable>
-                    }
-                    error={!!errors.password}
-                    errorText={errors.password?.message}
-                  />
+                  <Animated.View style={shakeStyle}>
+                    <Input
+                      ref={passwordRef}
+                      label={AUTH_COPY.login.passwordLabel}
+                      secureTextEntry={!showPassword}
+                      textContentType="password"
+                      autoComplete="current-password"
+                      returnKeyType="go"
+                      onSubmitEditing={() => void handleLogin()}
+                      value={value}
+                      onChangeText={(next) => {
+                        setWrongPassword(false);
+                        onChange(next);
+                      }}
+                      leftIcon={
+                        <AppSymbol
+                          name="password"
+                          color={palette.textMuted}
+                          size={18}
+                          weight="regular"
+                        />
+                      }
+                      rightIcon={
+                        <Pressable
+                          accessible
+                          accessibilityRole="button"
+                          accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+                          accessibilityHint={
+                            showPassword
+                              ? "Hides the password characters"
+                              : "Shows the password characters"
+                          }
+                          onPress={() => setShowPassword((current) => !current)}
+                          hitSlop={8}
+                          style={AUTH_EYE_BUTTON_STYLE}
+                        >
+                          {showPassword ? (
+                            <AppSymbol
+                              name="hidePassword"
+                              color={palette.textMuted}
+                              size={18}
+                              weight="regular"
+                            />
+                          ) : (
+                            <AppSymbol
+                              name="showPassword"
+                              color={palette.textMuted}
+                              size={18}
+                              weight="regular"
+                            />
+                          )}
+                        </Pressable>
+                      }
+                      error={wrongPassword || !!errors.password}
+                      errorText={
+                        wrongPassword
+                          ? AUTH_COPY.login.invalidCredentialsToast
+                          : errors.password?.message
+                      }
+                    />
+                  </Animated.View>
                   <View style={{ alignItems: "flex-end" }}>
                     <Pressable
                       accessible
@@ -371,7 +391,7 @@ export function LoginScreen({ navigation, route }: Props) {
 
           {formError ? (
             <View
-              accessible={!unconfirmedEmail && !wrongPassword}
+              accessible={!unconfirmedEmail}
               accessibilityRole="alert"
               accessibilityLiveRegion="polite"
               style={{
@@ -397,7 +417,6 @@ export function LoginScreen({ navigation, route }: Props) {
                   </AppText>
                 </Pressable>
               ) : null}
-              {wrongPassword ? <WrongPasswordHelp onSetPassword={openForgotPassword} /> : null}
             </View>
           ) : null}
 

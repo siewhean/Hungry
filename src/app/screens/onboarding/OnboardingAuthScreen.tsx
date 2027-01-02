@@ -17,11 +17,19 @@ import * as Haptics from "@/lib/haptics";
 import { Mascot } from "@/components/onboarding/Mascot";
 import { MASCOT_LINE_SIZE } from "@/components/onboarding/MascotLine";
 import { OnboardingTopBar } from "@/components/onboarding/OnboardingTopBar";
-import { AppText, Badge, Button, Input, AppSymbol, SegmentedPillControl } from "@/components/ui";
+import {
+  AppText,
+  Badge,
+  Button,
+  Input,
+  AppSymbol,
+  SegmentedPillControl,
+  StaggeredEntrance,
+} from "@/components/ui";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { AUTH_EYE_BUTTON_STYLE } from "@/app/screens/auth/authEyeButton";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
-import { useFadeRiseIn } from "@/lib/motion/uiMotion";
+import { useFadeRiseIn, useShake } from "@/lib/motion/uiMotion";
 import {
   trackAuthFailed,
   trackAuthScreenViewed,
@@ -60,7 +68,6 @@ import { EmailSuggestionHint, useEmailSuggestion } from "../auth/EmailSuggestion
 import { PasswordRequirements } from "../auth/PasswordRequirements";
 import { ProfileSyncFailureBanner } from "../auth/ProfileSyncFailureBanner";
 import { SignupHandleField } from "../auth/SignupHandleField";
-import { WrongPasswordHelp } from "../auth/WrongPasswordHelp";
 import { AuthTermsNotice } from "../auth/AuthTermsNotice";
 import { AUTH_COPY, getProviderErrorMessage, type AuthProvider } from "../auth/authCopy";
 import { getEnabledAuthProviders } from "../auth/authProviders";
@@ -91,7 +98,9 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
   const [formError, setFormError] = useState<string | null>(null);
   // Set when sign-in says the email is not confirmed: the code already sent still works.
   const [unconfirmedEmail, setUnconfirmedEmail] = useState<string | null>(null);
+  // The pair was refused. Shown on the password field itself and cleared by the next keystroke.
   const [wrongPassword, setWrongPassword] = useState(false);
+  const [refusals, setRefusals] = useState(0);
   const signUpEmailRef = useRef<TextInput>(null);
   const signUpPasswordRef = useRef<TextInput>(null);
   const loginPasswordRef = useRef<TextInput>(null);
@@ -101,6 +110,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
   const completeAuth = useSessionStore((s) => s.completeAuth);
   const completeOnboarding = useSessionStore((s) => s.completeOnboarding);
   const reduceMotion = useReduceMotion();
+  const shakeStyle = useShake(reduceMotion, refusals);
   // The result screen exposed this user; follow the variant here (also when flags load after
   // a relaunch straight into this step) without exposing again.
   const framing = useExperimentVariant("onboarding_account_framing_v1", { expose: false });
@@ -269,14 +279,17 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
       if (isUnexpectedAuthError(err)) {
         reportError(err, { screen: "OnboardingAuth", action: "sign_in" });
       }
-      if (code === "invalid_credentials") setWrongPassword(true);
+      if (code === "invalid_credentials") {
+        Haptics.errorHaptic();
+        setWrongPassword(true);
+        setRefusals((count) => count + 1);
+        return;
+      }
       if (code === "email_not_confirmed") setUnconfirmedEmail(values.email.trim().toLowerCase());
       setFormError(
-        code === "invalid_credentials"
-          ? AUTH_COPY.login.invalidCredentialsToast
-          : code === "email_not_confirmed"
-            ? AUTH_COPY.login.emailNotConfirmedToast
-            : getAuthFailureMessage(err, AUTH_COPY.login.genericErrorToast),
+        code === "email_not_confirmed"
+          ? AUTH_COPY.login.emailNotConfirmedToast
+          : getAuthFailureMessage(err, AUTH_COPY.login.genericErrorToast),
       );
     }
   });
@@ -327,7 +340,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
 
   const errorBanner = (
     <View
-      accessible={!unconfirmedEmail && !wrongPassword}
+      accessible={!unconfirmedEmail}
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
       style={{
@@ -353,7 +366,6 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
           </AppText>
         </Pressable>
       ) : null}
-      {wrongPassword ? <WrongPasswordHelp onSetPassword={openForgotPassword} /> : null}
     </View>
   );
 
@@ -395,7 +407,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
               alignItems: "center",
               flexDirection: "row",
               gap: spacing[3],
-              marginBottom: spacing[4],
+              marginBottom: spacing[3],
             }}
           >
             <Mascot pose="heart" size={MASCOT_LINE_SIZE} />
@@ -405,7 +417,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                 subtitle={
                   framing === "test"
                     ? "Create an account to keep your taste profile and the dishes picked for you."
-                    : "Create an account to keep your preferences and discover more."
+                    : "An account keeps your answers."
                 }
               />
             </View>
@@ -420,11 +432,13 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                 flexDirection: "row",
                 flexWrap: "wrap",
                 gap: spacing[1],
-                marginBottom: spacing[4],
+                marginBottom: spacing[3],
               }}
             >
-              {recap.map((item) => (
-                <Badge key={item} label={item} tone="orange" />
+              {recap.map((item, index) => (
+                <StaggeredEntrance key={item} index={index} stepMs={120} distance={12}>
+                  <Badge label={item} tone="orange" />
+                </StaggeredEntrance>
               ))}
             </View>
           ) : null}
@@ -437,7 +451,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
             ]}
             value={tab}
             onChange={setTab}
-            style={{ marginBottom: spacing[4] }}
+            style={{ marginBottom: spacing[3] }}
           />
 
           {/* A provider shows only where it is enabled and allowed (authProviders.ts). */}
@@ -445,7 +459,7 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
             disabled={isBusy}
             divider="or"
             onPress={(provider) => void handleProvider(provider)}
-            spacingBelow={20}
+            spacingBelow={12}
           />
 
           {profileSync.failed ? (
@@ -609,7 +623,10 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                       <Input
                         label={AUTH_COPY.login.emailLabel}
                         value={value}
-                        onChangeText={onChange}
+                        onChangeText={(next) => {
+                          setWrongPassword(false);
+                          onChange(next);
+                        }}
                         autoCapitalize="none"
                         autoCorrect={false}
                         keyboardType="default"
@@ -637,12 +654,15 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                   name="password"
                   rules={{ validate: (v) => validateRequired(v, "Password") }}
                   render={({ field: { onChange, value } }) => (
-                    <View style={{ gap: spacing[1] }}>
+                    <ReAnimated.View style={shakeStyle}>
                       <Input
                         ref={loginPasswordRef}
                         label={AUTH_COPY.login.passwordLabel}
                         value={value}
-                        onChangeText={onChange}
+                        onChangeText={(next) => {
+                          setWrongPassword(false);
+                          onChange(next);
+                        }}
                         secureTextEntry={!showPassword}
                         textContentType="password"
                         autoComplete="current-password"
@@ -681,10 +701,14 @@ export function OnboardingAuthScreen({ navigation, route }: Props) {
                             )}
                           </Pressable>
                         }
-                        error={!!loginErrors.password}
-                        errorText={loginErrors.password?.message}
+                        error={wrongPassword || !!loginErrors.password}
+                        errorText={
+                          wrongPassword
+                            ? AUTH_COPY.login.invalidCredentialsToast
+                            : loginErrors.password?.message
+                        }
                       />
-                    </View>
+                    </ReAnimated.View>
                   )}
                 />
                 <Pressable

@@ -231,7 +231,7 @@ test("L5, L6: location copy is honest, the icon is neutral, and a blocked permis
     /We use your location to show stalls near you\. If you say no, you can pick an area instead\./,
   );
   assert.doesNotMatch(source, /Clock3|errorSoft/);
-  assert.match(source, /icon: "rating" as AppSymbolName,\s*iconTone: "textSecondary"/);
+  assert.match(source, /<AppSymbol name=\{icon\} color=\{palette\.textSecondary\}/);
   assert.match(
     read("src/components/ui/AppSymbol.tsx"),
     /rating: \{ ios: "star.fill", lucide: Star/,
@@ -278,9 +278,11 @@ test("L9: choices are radios in a group, headings are headers, the illustration 
   // The picker is a search box with result rows now, not a radio list of areas.
   assert.match(picker(), /accessibilityLabel=\{`Choose \$\{result\.title\}`\}/);
   assert.match(location(), /<OnboardingHeader/);
-  const illustration = location().match(/<Mascot[\s\S]*?\/>/)?.[0] ?? "";
-  assert.match(illustration, /pose="clipboard"/);
-  assert.doesNotMatch(illustration, /accessibilityLabel/);
+  assert.match(location(), /<NearbyRings size=/);
+  assert.match(
+    read("src/components/onboarding/NearbyRings.tsx"),
+    /importantForAccessibility="no-hide-descendants"/,
+  );
   assert.match(
     read("src/components/mascot/BaoMascot.tsx"),
     /accessible=\{Boolean\(accessibilityLabel\)\}/,

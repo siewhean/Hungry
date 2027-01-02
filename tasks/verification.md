@@ -2086,3 +2086,10 @@ Reviewed `design/munchy-2/bao-3d/couture/review.jpg` against the original artwor
 - `test:coverage` still reads low for `validation.ts`, `menuCategory.ts` and `pendingQuizResponse.ts`, which this branch does not touch.
 - Migration 20261229090000 run up, down and up on a local Postgres with every migration replayed; its smoke file passes with five made up people. The staging rehearsal is waived in the file, as sh approved on Dec 28 for this migration only, so `audit:supabase:migration-safety` passes.
 - About 90 screens looked at in the browser build at 390 light and dark and 320 light. The browser suite (87 tests) passes, 2 skipped, after `reviews.spec.ts` and `checklist-portfolio.spec.ts` were updated for the new pages; outside photo hosts were answered with a local picture. Nothing was checked on a phone.
+
+### LOGIN-ONBOARDING-202701 round 2 (2027-01-02)
+
+- Typecheck clean; lint 0 errors; 4,046 unit tests and 2,014 render tests pass; 19 browser walks pass (onboarding-flow, auth-flows, mandatory-onboarding-auth, guest-browsing).
+- `test:coverage` in the cloud container reads the same five untouched files low; CI decides.
+- Looked at on sample data: 390x844 light, 320x568 dark with Reduce Motion, and a motion-on recording checked frame by frame.
+- Not checked: a real iPhone (haptics, smoothness), VoiceOver.

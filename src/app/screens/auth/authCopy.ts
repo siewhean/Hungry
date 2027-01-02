@@ -18,8 +18,6 @@ export const AUTH_COPY = {
     verifyEmailAction: "Enter the code from the email",
     closeLabel: "Close sign in",
     invalidCredentialsToast: "Incorrect email or password.",
-    noPasswordHint: "Signed in with an emailed code before? That account has no password yet.",
-    setPasswordAction: "Set a new password",
     genericErrorToast: "Sign in failed. Please try again.",
     accountUnavailableToast: "This account can't sign in right now. Please contact support.",
     providerCancelledToast: "Sign in was cancelled.",

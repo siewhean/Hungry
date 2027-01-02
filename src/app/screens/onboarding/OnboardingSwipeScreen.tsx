@@ -1,6 +1,6 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Animated, PanResponder, Pressable, View } from "react-native";
+import { ActivityIndicator, Animated, PanResponder, View, useWindowDimensions } from "react-native";
 import { Heart, X } from "@/components/ui/appSymbolIcons";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
@@ -34,6 +34,48 @@ const SWIPE_DISTANCE = 100;
 const FLY_OFF_DISTANCE = 420;
 const FLY_OFF_MS = 180;
 
+/** "Yes" or "No" on the card itself, stronger the further it is pulled that way. */
+function SwipeStamp({ liked, x }: { liked: boolean; x: Animated.Value }) {
+  const { palette, radii, spacing } = useHungryTheme();
+  const opacity = x.interpolate({
+    inputRange: liked ? [20, SWIPE_DISTANCE] : [-SWIPE_DISTANCE, -20],
+    outputRange: liked ? [0, 1] : [1, 0],
+    extrapolate: "clamp",
+  });
+  return (
+    <Animated.View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={{
+        alignItems: "center",
+        backgroundColor: liked ? palette.orangeControl : palette.navy,
+        borderRadius: radii.pill,
+        flexDirection: "row",
+        gap: spacing[1],
+        opacity,
+        paddingHorizontal: spacing[4],
+        paddingVertical: spacing[2],
+        position: "absolute",
+        top: spacing[4],
+        transform: [{ rotate: liked ? "-10deg" : "10deg" }],
+        ...(liked ? { left: spacing[4] } : { right: spacing[4] }),
+      }}
+    >
+      <AppSymbol
+        name={liked ? "heart.fill" : "xmark"}
+        fallback={liked ? Heart : X}
+        filled={liked}
+        size={18}
+        color={palette.white}
+      />
+      <AppText variant="h3" style={{ color: palette.white }}>
+        {liked ? "Yes" : "No"}
+      </AppText>
+    </Animated.View>
+  );
+}
+
 /** Screen 18: five dishes, heart or pass. Right is a like, left is a pass; buttons do the same. */
 export function OnboardingSwipeScreen({ navigation }: Props) {
   useOnboardingScreenViewed("swipe");
@@ -46,6 +88,9 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
   const [heartCount, setHeartCount] = useState(0);
   const x = useRef(new Animated.Value(0)).current;
   const busyRef = useRef(false);
+  // Which side of the choosing point the card is on, so the tick plays once as it is crossed.
+  const sideRef = useRef<-1 | 0 | 1>(0);
+  const { height } = useWindowDimensions();
 
   useEffect(() => {
     let active = true;
@@ -105,8 +150,14 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
           Math.abs(gesture.dx) > 8 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
         // A plain function: PanResponder calls this itself, and Animated.event with the native
         // driver returns an object that cannot be called.
-        onPanResponderMove: (_event, gesture) => x.setValue(gesture.dx),
+        onPanResponderMove: (_event, gesture) => {
+          x.setValue(gesture.dx);
+          const side = gesture.dx > SWIPE_DISTANCE ? 1 : gesture.dx < -SWIPE_DISTANCE ? -1 : 0;
+          if (side !== 0 && side !== sideRef.current) selectHaptic();
+          sideRef.current = side;
+        },
         onPanResponderRelease: (_event, gesture) => {
+          sideRef.current = 0;
           if (gesture.dx > SWIPE_DISTANCE || gesture.vx > 0.6) decideRef.current(true);
           else if (gesture.dx < -SWIPE_DISTANCE || gesture.vx < -0.6) decideRef.current(false);
           else
@@ -185,32 +236,64 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
           <AppText variant="micro" tone="secondary" accessibilityLiveRegion="polite">
             {`Dish ${index + 1} of ${deck.length}. Swipe right for yes, left for no.`}
           </AppText>
-          <Animated.View
-            {...pan.panHandlers}
-            style={{ transform: [{ translateX: x }, { rotate }] }}
+          <View>
+            {/* The cards still to come, peeking out below the one in hand. */}
+            {deck.slice(index + 1, index + 3).map((waiting, depth) => (
+              <View
+                key={waiting.id}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+                pointerEvents="none"
+                style={{
+                  backgroundColor: depth === 0 ? palette.bgSoft : palette.border,
+                  borderColor: palette.border,
+                  borderRadius: radii.lg,
+                  borderWidth: 1,
+                  bottom: -10 * (depth + 1),
+                  left: 12 * (depth + 1),
+                  position: "absolute",
+                  right: 12 * (depth + 1),
+                  top: 24,
+                  zIndex: -1 - depth,
+                }}
+              />
+            ))}
+            <Animated.View
+              {...pan.panHandlers}
+              style={{ transform: [{ translateX: x }, { rotate }] }}
+            >
+              <Card style={{ borderRadius: radii.lg, overflow: "hidden", padding: 0 }}>
+                <ResultDishPhoto dish={dish} height={Math.min(320, height * 0.34)} />
+                <SwipeStamp liked x={x} />
+                <SwipeStamp liked={false} x={x} />
+                <View style={{ gap: spacing[1], padding: spacing[3] }}>
+                  <AppText variant="h2" numberOfLines={2}>
+                    {dish.name}
+                  </AppText>
+                  <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
+                    {[dish.venueName, priceLabel === "Price not listed" ? undefined : priceLabel]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </AppText>
+                  {chips.length > 0 ? (
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
+                      {chips.map((chip) => (
+                        <Badge key={chip} label={chip} tone="orange" />
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              </Card>
+            </Animated.View>
+          </View>
+          <View
+            style={{
+              flexDirection: "row",
+              gap: spacing[6],
+              justifyContent: "center",
+              marginTop: spacing[4],
+            }}
           >
-            <Card style={{ borderRadius: radii.lg, overflow: "hidden", padding: 0 }}>
-              <ResultDishPhoto dish={dish} height={220} />
-              <View style={{ gap: spacing[1], padding: spacing[3] }}>
-                <AppText variant="h2" numberOfLines={2}>
-                  {dish.name}
-                </AppText>
-                <AppText variant="bodySmall" tone="secondary" numberOfLines={1}>
-                  {[dish.venueName, priceLabel === "Price not listed" ? undefined : priceLabel]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </AppText>
-                {chips.length > 0 ? (
-                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing[1] }}>
-                    {chips.map((chip) => (
-                      <Badge key={chip} label={chip} tone="orange" />
-                    ))}
-                  </View>
-                ) : null}
-              </View>
-            </Card>
-          </Animated.View>
-          <View style={{ flexDirection: "row", justifyContent: "center", gap: spacing[6] }}>
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={`Not for me, ${dish.name}`}

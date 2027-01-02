@@ -22,13 +22,15 @@ test("Login asks for an email and a password, and never offers an emailed code",
   });
 });
 
-test("a wrong password offers Set a new password, with the address filled in", async ({ page }) => {
+test("a wrong password marks the field, and Forgot password has the address filled in", async ({
+  page,
+}) => {
   await openLogin(page);
   await page.getByLabel("Email address", { exact: true }).fill("qa-code@hungry.test");
   await page.getByLabel("Password", { exact: true }).fill("wrong-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("Incorrect email or password.")).toBeVisible();
-  await page.getByRole("button", { name: "Set a new password" }).click();
+  await page.getByRole("button", { name: "Forgot password?" }).click();
   await expect(page.getByText("Forgot password", { exact: true }).first()).toBeVisible();
   await expect(
     page.getByLabel("Email address", { exact: true }).filter({ visible: true }),

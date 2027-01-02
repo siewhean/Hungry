@@ -6,7 +6,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "@/lib/haptics";
 
-import { Mascot } from "@/components/onboarding/Mascot";
+import { WelcomeTable } from "@/components/onboarding/WelcomeTable";
 import { AppSymbol, AppText, Button, type AppSymbolName } from "@/components/ui";
 import { getRootNavigation } from "@/app/navigation/getRootNavigation";
 import { clearPendingDishSave } from "@/features/auth/pendingDishSave";
@@ -44,7 +44,7 @@ export function WelcomeScreen({ navigation, route }: Props) {
   }, [lookAround, navigation]);
   const insets = useSafeAreaInsets();
   const setReturningAccountIntent = useSessionStore((state) => state.setReturningAccountIntent);
-  const { height: SCREEN_H } = useWindowDimensions();
+  const { height: SCREEN_H, width: SCREEN_W } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
 
@@ -105,42 +105,31 @@ export function WelcomeScreen({ navigation, route }: Props) {
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           flexGrow: 1,
-          paddingTop: insets.top + 24,
+          paddingTop: insets.top + 12,
           paddingBottom: 16,
           paddingHorizontal: 28,
         }}
       >
         <Animated.View style={entrance}>
-          {/* Header Bao mascot + wordmark */}
-          <View style={{ alignItems: "center", marginTop: SCREEN_H * 0.03 }}>
-            <Mascot
-              pose="wave"
-              size={118}
-              showAura
-              testID="welcome-bao-mascot"
-              accessibilityLabel="Bao, your Hungry guide"
-            />
-            <AppText variant="h3" style={{ letterSpacing: -0.2, marginTop: spacing[2] }}>
-              Hungry
-            </AppText>
-            <AppText variant="bodySmall" tone="secondary" style={{ marginTop: spacing[1] }}>
-              {"Singapore's dish-first food app"}
+          {/* Bao at a turning table of dishes, then the name */}
+          <View style={{ alignItems: "center" }}>
+            <WelcomeTable size={Math.min(SCREEN_W - 40, SCREEN_H * 0.32)} />
+            <AppText
+              variant="bodySmall"
+              tone="secondary"
+              style={{ marginTop: spacing[2], textAlign: "center" }}
+            >
+              {"Hungry, Singapore's dish-first food app"}
             </AppText>
           </View>
 
           {/* Headline */}
-          <View style={{ marginTop: SCREEN_H * 0.06 }}>
-            <AppText
-              variant="display"
-              accessibilityRole="header"
-              style={{ marginBottom: spacing[2.5] }}
-            >
-              {"Find the dish.\nNot just the\nrestaurant."}
-            </AppText>
-          </View>
+          <AppText variant="display" accessibilityRole="header" style={{ marginTop: spacing[3] }}>
+            {"Find the dish.\nNot just the restaurant."}
+          </AppText>
 
           {/* Value props */}
-          <View style={{ marginTop: spacing[6], gap: spacing[3] }}>
+          <View style={{ marginTop: spacing[4], gap: spacing[2] }}>
             {VALUE_PROPS.map((item) => (
               <View
                 key={item.text}

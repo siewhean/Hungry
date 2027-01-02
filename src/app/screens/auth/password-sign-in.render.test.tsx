@@ -67,10 +67,33 @@ function stubAuth<K extends keyof ReturnType<typeof getHungryService>["auth"]>(
   };
 }
 
+/** The account service answers that the email and password do not belong together. */
+const refuse = async () => {
+  // A real answer comes well after the button's own tap, so the error buzz is not throttled away.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  throw Object.assign(new Error("Invalid login credentials"), { code: "invalid_credentials" });
+};
+
+/** Collects the notification haptics a screen asks for. */
+function recordNotifications(played: string[]) {
+  const native = require("expo-haptics") as { notificationAsync: unknown };
+  const original = native.notificationAsync;
+  native.notificationAsync = async (type: unknown) => void played.push(String(type));
+  resetHapticThrottle();
+  return () => {
+    native.notificationAsync = original;
+  };
+}
+
 async function signIn(view: RenderResult, password = "a-Strong-passw0rd!") {
   await view.type(inputs(view)[0], "mei@example.sg");
   await view.type(inputs(view)[1], password);
+  await submit(view);
+}
+
+async function submit(view: RenderResult) {
   await view.press(view.findByText("Sign in"));
+  await new Promise((resolve) => setTimeout(resolve, 150));
   await view.settle();
 }
 
@@ -93,26 +116,38 @@ test("no sign-in or sign-up form offers an emailed code", async () => {
   }
 });
 
-test("a wrong password says why and opens Set a new password with the address filled in", async () => {
-  const restore = stubAuth({
-    signIn: async () => {
-      throw Object.assign(new Error("Invalid login credentials"), { code: "invalid_credentials" });
-    },
-  });
+test("a wrong password marks the field itself, and typing clears it", async () => {
+  const played: string[] = [];
+  const restoreHaptic = recordNotifications(played);
+  const restore = stubAuth({ signIn: refuse });
   try {
     const navigation = createFakeNavigation();
     const view = await renderScreen(LoginScreen as never, { name: "Login", navigation });
-    assert.equal(view.findByLabel("Set a new password"), null);
     await signIn(view);
+    assert.match(view.text(), /Incorrect email or password\./);
+    assert.equal(
+      view.container.querySelector('[role="alert"]'),
+      null,
+      "the message sits under the field, not in a box",
+    );
+    assert.equal(played.length, 1, "one error vibration");
+
+    await view.type(inputs(view)[1], "another-try");
+    assert.doesNotMatch(view.text(), /Incorrect email or password/);
+
+    await submit(view);
     assert.match(view.text(), /Incorrect email or password/);
-    assert.match(view.text(), /That account has no password yet/);
-    await view.press(view.findByLabel("Set a new password"));
+    await view.type(inputs(view)[0], "mei.tan@example.sg");
+    assert.doesNotMatch(view.text(), /Incorrect email or password/, "the email may be the slip");
+
+    await view.press(view.findByLabel("Forgot password?"));
     assert.deepEqual(navigation.calls.at(-1), {
       method: "navigate",
-      args: ["ForgotPassword", { email: "mei@example.sg" }],
+      args: ["ForgotPassword", { email: "mei.tan@example.sg" }],
     });
   } finally {
     restore();
+    restoreHaptic();
   }
 });
 
@@ -126,18 +161,14 @@ test("other sign-in failures do not blame the password", async () => {
     const view = await renderScreen(LoginScreen as never, { name: "Login" });
     await signIn(view);
     assert.ok(view.container.querySelector('[role="alert"]'));
-    assert.equal(view.findByLabel("Set a new password"), null);
+    assert.doesNotMatch(view.text(), /Incorrect email or password/);
   } finally {
     restore();
   }
 });
 
-test("a wrong password in onboarding opens the same reset with the address filled in", async () => {
-  const restore = stubAuth({
-    signIn: async () => {
-      throw Object.assign(new Error("Invalid login credentials"), { code: "invalid_credentials" });
-    },
-  });
+test("a wrong password in onboarding is marked the same way, and the reset has the address", async () => {
+  const restore = stubAuth({ signIn: refuse });
   setConfiguredDataSource("supabase");
   try {
     const { parent, navigation } = onboardingNavigation();
@@ -152,8 +183,11 @@ test("a wrong password in onboarding opens the same reset with the address fille
       view.container.ownerDocument.querySelectorAll('[aria-label="Sign in"]'),
     ) as HTMLElement[];
     await view.press(signInLabels.at(-1) ?? null);
+    await new Promise((resolve) => setTimeout(resolve, 150));
     await view.settle();
-    await view.press(view.findByLabel("Set a new password"));
+    assert.match(view.text(), /Incorrect email or password\./);
+    assert.equal(view.container.querySelector('[role="alert"]'), null);
+    await view.press(view.findByLabel("Forgot password?"));
     assert.deepEqual(parent.calls.at(-1), {
       method: "navigate",
       args: ["AuthStack", { screen: "ForgotPassword", params: { email: "mei@example.sg" } }],

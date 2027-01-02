@@ -38,7 +38,6 @@ export const POSE_FOR_SCREEN: Record<string, MascotPose> = {
   splash: "wave",
   name: "wave",
   location: "clipboard",
-  areas: "clipboard",
   "meal-times": "clipboard",
   "palate-intro": "thinking",
   "taste-spicy": "sweating",

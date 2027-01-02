@@ -70,8 +70,11 @@ export function AuthScreenShell({
           ref={keyboardReveal.scrollRef}
           onScroll={keyboardReveal.onScroll}
           scrollEventThrottle={keyboardReveal.scrollEventThrottle}
+          // Wider than the form by a little, so a field that shakes is not cut at the edge.
+          style={{ marginHorizontal: -spacing[2] }}
           contentContainerStyle={{
             flexGrow: 1,
+            paddingHorizontal: spacing[2],
             paddingBottom: Math.max(insets.bottom, spacing[4]) + spacing[4],
           }}
           keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}

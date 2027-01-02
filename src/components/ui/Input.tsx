@@ -12,6 +12,7 @@ import {
 } from "react-native";
 
 import { useHungryTheme } from "@/theme";
+import { AppSymbol } from "./AppSymbol";
 import { AppText } from "./AppText";
 import { useMovingSearchPlaceholder } from "@/features/search/useMovingSearchPlaceholder";
 
@@ -182,13 +183,16 @@ export const Input = forwardRef<TextInput, InputProps>(
           ) : null}
         </View>
         {visibleErrorText ? (
-          <AppText
-            variant="bodySmall"
-            style={{ color: palette.error }}
-            accessibilityLiveRegion="polite"
-          >
-            {visibleErrorText}
-          </AppText>
+          <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[1] }}>
+            <AppSymbol name="problem" color={palette.error} size={16} />
+            <AppText
+              variant="bodySmall"
+              style={{ color: palette.error, flex: 1 }}
+              accessibilityLiveRegion="polite"
+            >
+              {visibleErrorText}
+            </AppText>
+          </View>
         ) : helperText ? (
           <AppText variant="bodySmall" tone="muted">
             {helperText}

@@ -1,13 +1,13 @@
 import { reportError } from "@/lib/monitoring/reportError";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { NavigationProp } from "@react-navigation/native";
-import { View } from "react-native";
-import { Bell } from "@/components/ui/appSymbolIcons";
 
 import type { RootStackParamList } from "@/app/navigation/navigationTypes";
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
-import { AppText, Button, Card } from "@/components/ui";
+import { PhonePreview } from "@/components/onboarding/PhonePreview";
+import { SampleNotification } from "@/components/onboarding/SampleNotification";
+import { AppText, Button } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { flushOnboardingAnswers } from "@/features/onboarding/flushOnboardingAnswers";
 import {
@@ -21,16 +21,14 @@ import { useOnboardingScreenViewed } from "@/features/onboarding/useOnboardingSc
 import { confirmHaptic, tapHaptic } from "@/lib/haptics";
 import { useOnboardingAnswersStore } from "@/store/useOnboardingAnswersStore";
 import { useSessionStore } from "@/store/useSessionStore";
-import { useHungryTheme } from "@/theme";
 import type { OnboardingStackParamList } from "./OnboardingStack";
-import { AppSymbol } from "@/components/ui/AppSymbol";
+import { SORTED_SINGAPORE_AREAS } from "./singaporeAreas";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingMealPicks">;
 
 /** Screen 21: offers a lunch or dinner nudge shortly before the person usually eats. */
 export function OnboardingMealPicksScreen({ navigation }: Props) {
   useOnboardingScreenViewed("meal-picks");
-  const { palette, radii, spacing } = useHungryTheme();
   const mealTimes = useOnboardingAnswersStore((state) => state.mealTimes);
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   const hasSkippedTasteQuiz = useSessionStore((state) => state.hasSkippedTasteQuiz);
@@ -39,7 +37,11 @@ export function OnboardingMealPicksScreen({ navigation }: Props) {
     meal: "lunch" as const,
     time: DEFAULT_MEAL_TIME.lunch,
   };
-  const pushTime = pushTimeFor(preview.time);
+  const areaName = useOnboardingAnswersStore(({ usualAreaIds }) =>
+    SORTED_SINGAPORE_AREAS.filter(({ id }) => usualAreaIds.includes(id))
+      .map(({ name }) => name)
+      .join(" or "),
+  );
   const mealName = MEAL_LABELS[preview.meal].toLowerCase();
 
   // A signed-in user (a returning account) finishes here; a guest goes on to create the account.
@@ -92,32 +94,9 @@ export function OnboardingMealPicksScreen({ navigation }: Props) {
       }
     >
       <MascotLine pose="phone" lineId="meal-picks" text={`Want a dish pick before ${mealName}?`} />
-      <Card
-        accessible
-        accessibilityLabel={`Example notification at ${formatMealTime(pushTime)}: ${mealName} idea, a dish picked for you`}
-        style={{ borderRadius: radii.lg, padding: spacing[3] }}
-      >
-        <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
-          <View
-            style={{
-              alignItems: "center",
-              backgroundColor: palette.orange,
-              borderRadius: radii.md,
-              height: 40,
-              justifyContent: "center",
-              width: 40,
-            }}
-          >
-            <AppSymbol name="bell" fallback={Bell} size={20} color={palette.surface} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <AppText variant="bodyBold">{`Hungry · ${formatMealTime(pushTime)}`}</AppText>
-            <AppText variant="bodySmall" tone="secondary">
-              {`A dish for ${mealName}, picked for your taste.`}
-            </AppText>
-          </View>
-        </View>
-      </Card>
+      <PhonePreview time={formatMealTime(pushTimeFor(preview.time))}>
+        <SampleNotification meal={preview.meal} time={preview.time} areaName={areaName} />
+      </PhonePreview>
       <AppText variant="bodySmall" tone="secondary">
         Your phone asks once you have saved your first dish. Only on days you have not opened Hungry
         yet, never more than once per meal, and off any time in Settings.

@@ -1,11 +1,11 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { AppState, Linking, ScrollView, View } from "react-native";
+import { AppState, Linking, ScrollView, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useEffect, useState } from "react";
 
-import { Mascot } from "@/components/onboarding/Mascot";
+import { NearbyRings } from "@/components/onboarding/NearbyRings";
 import { OnboardingTopBar } from "@/components/onboarding/OnboardingTopBar";
-import { AppSymbol, type AppSymbolName, AppText, Button, Card } from "@/components/ui";
+import { AppSymbol, type AppSymbolName, AppText, Button } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -26,26 +26,17 @@ const FEATURE_ROWS = [
   {
     key: "nearby",
     title: "Nearby dish discovery",
-    description: "Find trending laksa or hidden gem pastries just steps away.",
     icon: "dish" as AppSymbolName,
-    iconTone: "orangeText" as const,
-    iconBgTone: "orangeLight" as const,
   },
   {
     key: "navigation",
     title: "Directions",
-    description: "Open directions to a stall's centre or mall in your maps app.",
     icon: "directions" as AppSymbolName,
-    iconTone: "warningText" as const,
-    iconBgTone: "amberLight" as const,
   },
   {
     key: "favourites",
     title: "Local favourites",
-    description: "See what diners near you rate highly right now.",
     icon: "rating" as AppSymbolName,
-    iconTone: "textSecondary" as const,
-    iconBgTone: "bgSoft" as const,
   },
 ] as const;
 
@@ -56,7 +47,8 @@ const COMPACT_ROW_TITLES: Record<string, string> = {
 };
 
 export function LocationPermissionScreen({ navigation }: Props) {
-  const { palette, radii, spacing } = useHungryTheme();
+  const { palette, spacing } = useHungryTheme();
+  const { height, width } = useWindowDimensions();
   const grantLocation = useLocationStore((state) => state.grantLocation);
   const manualLocation = useLocationStore((state) => state.manualLocation);
   const [isContinuing, setIsContinuing] = useState(false);
@@ -186,7 +178,7 @@ export function LocationPermissionScreen({ navigation }: Props) {
         >
           <View style={{ gap: spacing[2] }}>
             <View style={{ alignItems: "center" }}>
-              <Mascot pose="clipboard" size={compact ? 104 : 132} testID="location-bao-mascot" />
+              <NearbyRings size={Math.min(width - spacing[12], height * 0.36)} />
             </View>
             <OnboardingHeader
               title="Discover the best bites around you."
@@ -194,19 +186,15 @@ export function LocationPermissionScreen({ navigation }: Props) {
             />
           </View>
 
-          <View style={{ gap: spacing[2] }}>
-            {compact
-              ? FEATURE_ROWS.filter((row) => row.key in COMPACT_ROW_TITLES).map(
-                  ({ key, ...row }) => (
-                    <FeatureCard
-                      key={key}
-                      {...row}
-                      title={COMPACT_ROW_TITLES[key] ?? row.title}
-                      description=""
-                    />
-                  ),
-                )
-              : FEATURE_ROWS.map(({ key, ...row }) => <FeatureCard key={key} {...row} />)}
+          {/* The picture explains location; these only name what it is used for. */}
+          <View style={{ flexDirection: "row", gap: spacing[2] }}>
+            {FEATURE_ROWS.filter((row) => !compact || row.key in COMPACT_ROW_TITLES).map((row) => (
+              <FeatureCard
+                key={row.key}
+                icon={row.icon}
+                title={(compact && COMPACT_ROW_TITLES[row.key]) || row.title}
+              />
+            ))}
           </View>
         </ScrollView>
 
@@ -276,54 +264,23 @@ export function LocationPermissionScreen({ navigation }: Props) {
   );
 }
 
-function FeatureCard({
-  icon,
-  iconTone,
-  iconBgTone,
-  title,
-  description,
-}: {
-  icon: AppSymbolName;
-  iconTone: "orangeText" | "warningText" | "textSecondary";
-  iconBgTone: "orangeLight" | "amberLight" | "bgSoft";
-  title: string;
-  description: string;
-}) {
-  const { componentRadii, palette, radii, spacing } = useHungryTheme();
-
+function FeatureCard({ icon, title }: { icon: AppSymbolName; title: string }) {
+  const { componentRadii, palette, spacing } = useHungryTheme();
   return (
-    <Card
+    <View
       style={{
-        backgroundColor: palette.surface,
-        borderColor: "transparent",
-        borderRadius: componentRadii.card,
-        flexDirection: "row",
         alignItems: "center",
-        gap: spacing[3],
-        minHeight: description ? spacing[20] - spacing[0.5] : 56,
+        backgroundColor: palette.bgSoft,
+        borderRadius: componentRadii.card,
+        flex: 1,
+        gap: spacing[1],
         padding: spacing[3],
       }}
     >
-      <View
-        style={{
-          alignItems: "center",
-          backgroundColor: palette[iconBgTone],
-          borderRadius: radii.pill,
-          height: 44,
-          justifyContent: "center",
-          width: 44,
-        }}
-      >
-        <AppSymbol name={icon} color={palette[iconTone]} size={20} />
-      </View>
-      <View style={{ flex: 1, gap: spacing[1] }}>
-        <AppText variant="bodyBold">{title}</AppText>
-        {description ? (
-          <AppText variant="micro" tone="secondary">
-            {description}
-          </AppText>
-        ) : null}
-      </View>
-    </Card>
+      <AppSymbol name={icon} color={palette.textSecondary} size={22} />
+      <AppText variant="bodySmallBold" style={{ textAlign: "center" }}>
+        {title}
+      </AppText>
+    </View>
   );
 }

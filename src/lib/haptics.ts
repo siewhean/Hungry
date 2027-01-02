@@ -37,6 +37,7 @@ export async function selectionAsync(): Promise<void> {
 //  - confirmHaptic: a soft thud when something is kept (save, like, mark tried).
 //  - successHaptic: the two-beat success pattern, only for milestones (review posted, badge unlocked).
 //  - warnHaptic: a warning pattern before a destructive step or a refused action.
+//  - errorHaptic: the error pattern, when what was just submitted was rejected (wrong password).
 const MIN_GAP_MS = 80;
 let lastHapticAt = 0;
 
@@ -73,5 +74,11 @@ export function successHaptic(): void {
 export function warnHaptic(): void {
   if (shouldPlay()) {
     void notificationAsync(ExpoHaptics.NotificationFeedbackType.Warning).catch(() => undefined);
+  }
+}
+
+export function errorHaptic(): void {
+  if (shouldPlay()) {
+    void notificationAsync(ExpoHaptics.NotificationFeedbackType.Error).catch(() => undefined);
   }
 }

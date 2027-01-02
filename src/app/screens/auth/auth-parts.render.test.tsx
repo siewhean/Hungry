@@ -9,7 +9,6 @@ import { DisplayNameField } from "@/app/screens/auth/DisplayNameField";
 import { EmailSuggestionHint, useEmailSuggestion } from "@/app/screens/auth/EmailSuggestion";
 import { SignupHandleField } from "@/app/screens/auth/SignupHandleField";
 import { ProfileSyncFailureBanner } from "@/app/screens/auth/ProfileSyncFailureBanner";
-import { WrongPasswordHelp } from "@/app/screens/auth/WrongPasswordHelp";
 import { AppText } from "@/components/ui";
 import { clearTrackedAnalyticsEvents } from "@/lib/analytics";
 import { cleanup, render, type RenderResult } from "@/test/render";
@@ -153,14 +152,4 @@ test("AuthProviderButtons lists the enabled providers with the divider, and tell
   );
   await view.press(view.findByLabel("Sign in with Google"));
   assert.deepEqual(pressed, ["google"], "a disabled button does not fire");
-});
-
-test("WrongPasswordHelp explains the missing password and opens the reset", async () => {
-  let opened = 0;
-  const view = await render(
-    createElement(WrongPasswordHelp, { onSetPassword: () => (opened += 1) }),
-  );
-  assert.match(view.text(), /Signed in with an emailed code before\?/);
-  await view.press(view.findByLabel("Set a new password"));
-  assert.equal(opened, 1);
 });

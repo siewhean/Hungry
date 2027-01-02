@@ -1,8 +1,9 @@
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { ActivityIndicator, View, useWindowDimensions } from "react-native";
 import { Check } from "@/components/ui/appSymbolIcons";
 
+import { DishesToBao } from "@/components/onboarding/DishesToBao";
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
 import { AppText, Button } from "@/components/ui";
@@ -43,6 +44,7 @@ const STEPS = ["Reading your taste", "Checking your diet and budget", "Finding d
 export function OnboardingLoadingScreen({ navigation }: Props) {
   useOnboardingScreenViewed("loading");
   const { palette, radii, spacing } = useHungryTheme();
+  const { width } = useWindowDimensions();
   const reduceMotion = useReduceMotion();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -131,6 +133,7 @@ export function OnboardingLoadingScreen({ navigation }: Props) {
         lineId="loading"
         text="Give me a second. I am picking dishes for you."
       />
+      {failed ? null : <DishesToBao width={width} />}
       <View style={{ gap: spacing[3], paddingVertical: spacing[3] }}>
         {STEPS.map((step, index) => {
           const done = index < activeStepIndex;

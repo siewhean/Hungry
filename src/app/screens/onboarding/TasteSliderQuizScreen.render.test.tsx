@@ -23,7 +23,7 @@ test("it opens on the spice question with Continue off until the person answers"
   assert.match(view.text(), /How spicy do you usually go\?/);
   assert.match(view.text(), /Skip for now/);
   assert.doesNotMatch(view.text(), /Skip the rest/);
-  assert.ok(view.findByLabel("Screen 7 of 22"));
+  assert.ok(view.findByLabel("Screen 6 of 21"));
   const continueButton = view.findByText("Continue")?.closest("[role=button]");
   assert.equal(continueButton?.getAttribute("aria-disabled"), "true");
   await view.unmount();

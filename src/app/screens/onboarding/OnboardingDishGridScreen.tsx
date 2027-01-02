@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, View } from "react-native";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
 import { OnboardingFrame } from "@/components/onboarding/OnboardingFrame";
+import { PickedPlates } from "@/components/onboarding/PickedPlates";
 import {
   AppSymbol,
   AppText,
@@ -77,6 +78,23 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
       onBack={() => navigation.goBack()}
       footer={
         <>
+          {state.status === "ready" && needed > 0 ? (
+            <View style={{ alignItems: "center", flexDirection: "row", gap: spacing[3] }}>
+              <PickedPlates
+                slots={needed}
+                pictures={likedIds
+                  .map((id) => dishes.find((dish) => dish.id === id))
+                  .filter((dish): dish is DishDetail => Boolean(dish))
+                  .map((dish) => ({
+                    id: dish.id,
+                    picture: <ResultDishPhoto dish={dish} height={44} compact />,
+                  }))}
+              />
+              <AppText variant="bodySmallBold" accessibilityLiveRegion="polite" style={{ flex: 1 }}>
+                {likedHere >= needed ? "Nice picks." : `Pick ${needed - likedHere} more.`}
+              </AppText>
+            </View>
+          ) : null}
           <Button
             label="Continue"
             disabled={!canContinue}
@@ -95,12 +113,6 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
         reactionKey={heartCount}
         text="Tap the dishes that make you hungry."
       />
-      {state.status === "ready" && needed > 0 ? (
-        <AppText variant="bodySmall" tone="secondary" accessibilityLiveRegion="polite">
-          {likedHere >= needed ? "Nice picks." : `Pick ${needed - likedHere} more.`}
-        </AppText>
-      ) : null}
-
       {state.status === "loading" ? (
         <View
           accessible
@@ -160,7 +172,7 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
                   accessibilityState={{ selected: liked }}
                   onPress={() => toggle(dish)}
                 >
-                  <ResultDishPhoto dish={dish} height={110} />
+                  <ResultDishPhoto dish={dish} height={130} />
                   <View style={{ gap: spacing[1], padding: spacing[2] }}>
                     <AppText variant="bodyBold" numberOfLines={1}>
                       {dish.name}

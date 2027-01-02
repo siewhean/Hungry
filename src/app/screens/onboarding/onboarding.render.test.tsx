@@ -508,7 +508,7 @@ test("ONB-V5: the account step follows the framing variant once flags load after
     },
   });
   const view = await renderScreen(OnboardingAuthScreen as never, { name: "OnboardingAuth" });
-  assert.match(view.text(), /keep your preferences and discover more/);
+  assert.match(view.text(), /An account keeps your answers/);
   loaded = true;
   listeners.forEach((callback) => callback());
   await view.settle();
