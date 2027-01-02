@@ -1,0 +1,4 @@
+select 'featured stalls that can show' as what, count(*) filter (where distinct_photo_count>=5 and hero_eligible_count>=1) as n, count(*) as all_rows from app_private.featured_venue_candidates;
+select 'halal featured stalls that can show' as what, count(*) filter (where distinct_photo_count>=5 and hero_eligible_count>=1) as n, count(*) as all_rows from app_private.featured_venue_dietary_candidates where dietary_slug='halal';
+select 'left out: no photo approved as the main picture' as what, count(*) filter (where hero_eligible_count=0) as n, count(*) filter (where hero_eligible_count>0 and distinct_photo_count<5) as too_few_different_photos from app_private.featured_venue_candidates;
+select 'function is the new one' as what, left(encode(sha256(convert_to(prosrc,'utf8')),'hex'),16)='690b25ebcb4ab256' as ok from pg_proc where oid=to_regprocedure('public.get_featured_stalls_nearby_v1(double precision,double precision,integer,text[],integer,integer,text[])');
