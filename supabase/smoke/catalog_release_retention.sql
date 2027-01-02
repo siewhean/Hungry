@@ -24,8 +24,10 @@ declare
   v_newest uuid := gen_random_uuid();
   v_victim uuid;
 begin
+  -- If the protected release already exists, set its status and timestamp too, so it is the oldest.
   insert into public.catalog_releases (id, status, created_at)
-    values (v_protected, 'retired', '0001-01-01') on conflict (id) do nothing;
+    values (v_protected, 'retired', '0001-01-01')
+    on conflict (id) do update set status = 'retired', created_at = excluded.created_at;
   insert into public.catalog_releases (id, status, created_at)
     values (v_eligible, 'retired', '0002-01-01');
   insert into public.catalog_releases (id, status, created_at)
