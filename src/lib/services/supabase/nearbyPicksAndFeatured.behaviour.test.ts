@@ -45,7 +45,7 @@ const row = (venue: string, dish: string, extra: Record<string, unknown> = {}) =
 const picks = (rows: unknown[]) => {
   fake.rpc.get_top_picks_nearby_v1 = () => ({ data: rows as never, error: null });
   fake.tables.dishes = () => ({
-    data: (rows as Array<Record<string, unknown>>).map((r) => ({
+    data: (rows as Record<string, unknown>[]).map((r) => ({
       id: r.dish_id,
       venue_id: r.venue_id,
       description: r.description ?? null,
@@ -218,4 +218,51 @@ test("a refused featured read gives nothing instead of a wrong list", async () =
   } finally {
     console.warn = original;
   }
+});
+
+test("a dietary request shows no pick whose evidence is not bound to its dish and outlet", async () => {
+  fake.rpc.get_top_picks_nearby_v1 = () => ({
+    data: [row("v1", "unbound"), row("v1", "bound")] as never,
+    error: null,
+  });
+  fake.tables.dishes = () => ({
+    data: [
+      // Evidence read for another outlet: it must not stand in for this row's own claims.
+      {
+        id: "unbound",
+        venue_id: "elsewhere",
+        certification_status: "muis_halal",
+        dietary_claims: [],
+      },
+      {
+        id: "bound",
+        venue_id: "v1",
+        certification_status: "muis_halal",
+        certification_scope: "outlet",
+        dietary_claims: [
+          {
+            dish_id: "bound",
+            venue_id: "v1",
+            requirement: "halal",
+            status: "verified",
+            source_type: "certification",
+            scope: "outlet",
+          },
+        ],
+      },
+    ],
+    error: null,
+  });
+  const feed = await service.discovery.listTopPicksNearby!({
+    lat: 1.2804,
+    lng: 103.8447,
+    mealSlot: "lunch",
+    dietaryFlags: ["halal"],
+    maxPrice: 12,
+  });
+  assert.deepEqual(
+    feed!.results.map(({ dish }) => dish.id),
+    ["bound"],
+    "a dish the evidence read cannot confirm is left out, not shown with the row's own fields",
+  );
 });

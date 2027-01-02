@@ -1732,6 +1732,10 @@ export async function listTopPicksNearbyViaRpc(
             : toNumber(row.meal_classification_confidence);
         const joined = evidenceByDish.get(dishId);
         const evidence = joined?.venue_id === venueId ? joined : undefined;
+        // A dietary request can only show a dish its own read confirms for this outlet. The row's
+        // RPC fields are not evidence, so an unconfirmed dish stays out rather than fall back to them.
+        checkedIds.push(dishId);
+        if (restricted && !evidence) continue;
         const evidenceFields = mapEvidenceProjectionFields({
           ...row,
           dietary_claims: [],
@@ -1776,7 +1780,6 @@ export async function listTopPicksNearbyViaRpc(
           description: toString(evidence?.description ?? row.description) || undefined,
         };
 
-        checkedIds.push(dishId);
         results.push({ dish, score: toNumber(row.rating) });
       }
 
