@@ -25,6 +25,13 @@ test("with the slider flow on, each route leads to the next one in the plan", ()
   assert.equal(nextOnboardingRoute("ManualLocationPicker", true), "OnboardingMealTimes");
 });
 
+test("routes outside the chosen order still lead somewhere sensible", () => {
+  // The old order has no name step, so it falls back to the first-run order.
+  assert.equal(nextOnboardingRoute("OnboardingName", false), "LocationPermission");
+  // A stale event from the retired taste step carries on to dietary needs.
+  assert.equal(nextOnboardingRoute("TasteQuiz", true), "DietaryPreferences");
+});
+
 test("every first-run route has one progress step", () => {
   const screens = SLIDER_FLOW_ROUTES.map(flowScreenForRoute);
   assert.deepEqual(screens, ONBOARDING_FLOW);
