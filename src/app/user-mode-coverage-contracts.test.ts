@@ -26,7 +26,7 @@ test("user auth and onboarding flows cover account, taste, dietary, and location
     types,
     [
       /Login: \{ title\?: string; email\?: string \} \| undefined/,
-      /SignUp: undefined/,
+      /SignUp: \{ reason\?: string \} \| undefined/,
       /EmailVerification:\s*\|\s*\{\s*email\?: string;\s*completedOnboarding\?: boolean;\s*code\?: string;/,
       /ForgotPassword: (undefined|\{ email\?: string; fromSignedIn\?: boolean \} \| undefined)/,
       /ResetPassword:\s*\|\s*\{\s*email\?: string;\s*code\?: string;\s*error\?: "expired" \| "invalid";\s*recoveryVerified\?: boolean;\s*(fromSignedIn\?: boolean;\s*)?linkError\?: "expired" \| "invalid";\s*\}\s*\|\s*undefined/,

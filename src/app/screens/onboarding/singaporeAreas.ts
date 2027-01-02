@@ -253,6 +253,20 @@ const SINGAPORE_AREAS: readonly SingaporeArea[] = [
 
 export const SORTED_SINGAPORE_AREAS = sortAreasByName(SINGAPORE_AREAS);
 
+/** The areas offered before the person types anything; the launch area comes first. */
+export const POPULAR_SINGAPORE_AREAS: readonly SingaporeArea[] = [
+  "jurong-west",
+  "boon-lay",
+  "tampines",
+  "jurong-east",
+  "orchard",
+  "central-area",
+  "woodlands",
+  "punggol",
+  "bishan",
+  "ang-mo-kio",
+].map((id) => SINGAPORE_AREAS.find((area) => area.id === id)!);
+
 /** Popular Singapore universities, precincts, and non-MRT neighbourhoods for instant offline search. */
 export const SINGAPORE_LANDMARKS: readonly AreaLandmark[] = [
   {

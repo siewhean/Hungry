@@ -279,7 +279,7 @@ test("a draft experiment never reads PostHog, but QA can preview its variants", 
 
 test("auth experiments state the sample they need per arm before a result may be read", () => {
   const authKeys = KEYS.filter((key) => key.startsWith("auth_"));
-  assert.ok(authKeys.length >= 4);
+  assert.ok(authKeys.length >= 2);
   for (const key of authKeys) {
     assert.equal(
       (EXPERIMENTS[key] as ExperimentDefinition).minSamplePerArm,
@@ -295,8 +295,6 @@ test("a rollout stays on its fallback when PostHog reports no flag, and honours 
   assert.equal(resolveExperimentVariant("achievements_loop_v1", undefined), "loop");
   assert.equal(resolveExperimentVariant("achievements_loop_v1", "control"), "control");
   assert.equal(resolveExperimentVariant("achievements_loop_v1", "loop"), "loop");
-  assert.equal(resolveExperimentVariant("auth_email_code_first_v1", false), "email_code");
-  assert.equal(resolveExperimentVariant("auth_email_code_first_v1", "control"), "control");
 });
 
 test("a running experiment with no PostHog flag is a rollout, not a test", () => {
@@ -331,12 +329,12 @@ test("a running experiment with no PostHog flag is a rollout, not a test", () =>
   assert.deepEqual(stale, [], "these are no longer running: remove them from the list");
 });
 
-test("the email-code release serves the code form unless a flag says control", () => {
-  assert.equal(getExperimentVariant("auth_email_code_first_v1", { expose: true }), "email_code");
-  const fake = fakeSource({ auth_email_code_first_v1: "control" });
+test("the achievements release serves the loop unless a flag says control", () => {
+  assert.equal(getExperimentVariant("achievements_loop_v1", { expose: true }), "loop");
+  const fake = fakeSource({ achievements_loop_v1: "control" });
   setExperimentFlagSource(fake.source);
-  assert.equal(getExperimentVariant("auth_email_code_first_v1", { expose: true }), "control");
-  assert.deepEqual(fake.state.exposures, ["auth_email_code_first_v1"]);
+  assert.equal(getExperimentVariant("achievements_loop_v1", { expose: true }), "control");
+  assert.deepEqual(fake.state.exposures, ["achievements_loop_v1"]);
 });
 
 test("until there are enough weekly diners every test serves its fallback and records no exposure", () => {
@@ -354,7 +352,7 @@ test("until there are enough weekly diners every test serves its fallback and re
 test("the freeze holds every running test but not a staged rollout or a QA override", () => {
   setExperimentsFrozen(true);
   const fake = fakeSource({
-    auth_email_code_first_v1: "control",
+    achievements_loop_v1: "control",
     saved_default_sort_v1: "nearest",
   });
   setExperimentFlagSource(fake.source);
@@ -371,7 +369,7 @@ test("the freeze holds every running test but not a staged rollout or a QA overr
     );
   }
   // A rollout is a release with a kill switch: it still follows its flag.
-  assert.equal(getExperimentVariant("auth_email_code_first_v1", { expose: true }), "control");
+  assert.equal(getExperimentVariant("achievements_loop_v1", { expose: true }), "control");
   // QA can still preview an arm in a dev or preview build.
   setExperimentOverride("saved_default_sort_v1", "nearest");
   assert.equal(getExperimentVariant("saved_default_sort_v1"), "nearest");
@@ -381,5 +379,5 @@ test("a frozen test is ready before flags load, a rollout still waits for them",
   setExperimentsFrozen(true);
   setExperimentFlagSource(fakeSource(undefined).source);
   assert.equal(isExperimentAssignmentReady("stall_bar_cta_v1"), true);
-  assert.equal(isExperimentAssignmentReady("auth_email_code_first_v1"), false);
+  assert.equal(isExperimentAssignmentReady("achievements_loop_v1"), false);
 });

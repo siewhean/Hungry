@@ -96,8 +96,6 @@ async function enterGuestOnboarding() {
 }
 
 beforeEach(async () => {
-  // These tests drive the password forms; the emailed-code default has its own tests.
-  setExperimentOverride("auth_email_code_first_v1", "control");
   await enterGuestOnboarding();
   clearTrackedAnalyticsEvents();
   clearPendingDishSave();
@@ -368,13 +366,14 @@ test("R4-ONB-2: the real account step shows Step 5 of 5 with every segment up to
   }
 });
 
-test("R4-ONB-2: the account step uses the shared email-code form with visible labels", async () => {
+test("R4-ONB-2: the account step uses labelled password fields and no emailed code", async () => {
   clearExperimentOverrides();
   const view = await renderScreen(OnboardingAuthScreen as never, { name: "OnboardingAuth" });
   const text = view.container.textContent ?? "";
   assert.match(text, /Email/, "the email field has a visible label, not just a placeholder");
   assert.match(text, /Name/, "the sign-up form asks for a name with a visible label");
-  assert.match(text, /Use a password instead/);
+  assert.match(text, /Create password/);
+  assert.doesNotMatch(text, /Email me a code/);
 });
 
 test("R4-ONB-2: the account step reports onboarding_step_viewed as step 5", async () => {
@@ -758,17 +757,15 @@ test("R4-ONB-3: a draft older than a day is dropped", async () => {
 
 // ─── Welcome > Sign in > Create account (R4-ONB-4) ──────────────────────────────────────────────
 
-test("guest budget selection has a visible check and matching radio state", async () => {
+test("guest budget selection is a radio group", async () => {
   const view = await renderScreen(WelcomeScreen as never, {
     name: "OnboardingWelcome",
     navigation: createFakeNavigation(),
   });
   await view.press(view.findByText("Look around first"));
   assert.equal(view.findByLabel("Price per dish")?.getAttribute("role"), "radiogroup");
-  assert.ok(view.findByText("✓ Any price"));
+  assert.equal(view.findByLabel("Any price")?.getAttribute("aria-checked"), "true");
   await view.press(view.findByLabel("Up to S$5"));
-  assert.ok(view.findByText("✓ Up to S$5"));
-  assert.equal(view.findByText("✓ Any price"), null);
   assert.equal(view.findByLabel("Up to S$5")?.getAttribute("aria-checked"), "true");
   assert.equal(view.findByLabel("Any price")?.getAttribute("aria-checked"), "false");
 });
@@ -884,7 +881,10 @@ test("R4-ONB-10: the short primer keeps two benefits and drops Directions", asyn
   assert.ok(view.findByText("Dishes and stalls near you"));
   assert.ok(view.findByText("What diners nearby rate highly"));
   assert.equal(view.findByText("Directions"), null);
-  assert.ok(view.findByText("Allow location"));
+  // Apple asks for one button that leads to the system alert, and not to word it "Allow".
+  assert.ok(view.findByText("Continue"));
+  assert.equal(view.findByText("Allow location"), null);
+  assert.equal(view.findByText("Pick my area instead"), null);
 });
 
 test("experiment onboarding_location_primer_v1: the control arm is the three-card primer", async () => {
@@ -923,7 +923,7 @@ test("R4-ONB-11: when location is denied the picker opens with an inline note an
       name: "LocationPermission",
       navigation,
     });
-    await view.press(view.findByText("Allow location"));
+    await view.press(view.findByText("Continue"));
     const open = navigation.calls.find((call) => call.args[0] === "ManualLocationPicker");
     assert.deepEqual(open?.args[1], {
       mode: "onboarding",
@@ -966,7 +966,7 @@ test("R4-ONB-11: when the phone will not ask again the note sits by the buttons,
     const view = await renderScreen(LocationPermissionScreen as never, {
       name: "LocationPermission",
     });
-    await view.press(view.findByText("Allow location"));
+    await view.press(view.findByText("Continue"));
     assert.ok(
       view.findByText("Location is off for Hungry. Turn it on in Settings, or pick your area."),
     );

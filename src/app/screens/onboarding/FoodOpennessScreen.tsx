@@ -4,6 +4,7 @@ import { ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { MascotLine } from "@/components/onboarding/MascotLine";
+import { OnboardingTopBar } from "@/components/onboarding/OnboardingTopBar";
 import {
   AppSymbol,
   type AppSymbolName,
@@ -71,27 +72,9 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
       style={{ flex: 1, backgroundColor: palette.bg }}
       edges={["top", "left", "right", "bottom"]}
     >
-      <View
-        style={{
-          alignItems: "center",
-          flexDirection: "row",
-          gap: spacing[2],
-          minHeight: spacing[16],
-          paddingHorizontal: spacing[3],
-          paddingVertical: spacing[3],
-        }}
-      >
-        <CircularGlassButton
-          icon="back"
-          accessibilityLabel="Back"
-          onPress={() => navigation.goBack()}
-        />
-        {isSettings ? null : (
-          <View style={{ flex: 1 }}>
-            <OnboardingProgress step="openness" />
-          </View>
-        )}
-      </View>
+      <OnboardingTopBar onBack={() => navigation.goBack()}>
+        {isSettings ? null : <OnboardingProgress step="openness" />}
+      </OnboardingTopBar>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -109,7 +92,6 @@ export function FoodOpennessScreen({ navigation, route }: Props) {
         ) : (
           <View style={{ gap: spacing[2] }}>
             <MascotLine
-              small
               pose="clipboard"
               lineId="openness"
               text="How open are you to trying new food?"

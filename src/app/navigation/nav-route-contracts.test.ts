@@ -88,10 +88,7 @@ test("onboarding is welcome, then four counted steps: location, optional taste q
   // shared sign-up form lands with the auth build.
   assert.match(progress, /"account"/);
   assert.match(done, /<OnboardingProgress step="done" \/>/);
-  assert.match(
-    openness,
-    /\{isSettings \? null : \(\s*<View style=\{\{ flex: 1 \}\}>\s*<OnboardingProgress step="openness" \/>/,
-  );
+  assert.match(openness, /\{isSettings \? null : <OnboardingProgress step="openness" \/>\}/);
   // The quiz no longer draws its own progress bar.
   assert.doesNotMatch(quiz, /progressAnim|progressTrack/);
 

@@ -1,5 +1,14 @@
 # Hungry Verification
 
+### LOGIN-ONBOARDING-202701 · Password sign-in and first-run pages · 2027-01-02
+
+Branch `claude/project-thread-874hmo`. No database, service or Edge Function changes.
+
+- Typecheck clean, lint 0 errors, unit tests and all 2,000 render tests pass, 19 browser walks pass (auth-flows, mandatory-onboarding-auth, onboarding-flow, guest-browsing).
+- `test:coverage` in the cloud container reads five files low that this branch does not touch (homeLayout, validation, menuCategory, homeStalls, pendingQuizResponse); GitHub CI decides.
+- Every page looked at in a browser on mock data at 390x844 and 320x568, and in dark mode.
+- Not checked: a real iPhone, real emails, live sign-in, VoiceOver.
+
 ### TASTE-PICKS-SPEED · Taste picks rank first · 2026-12-24
 
 Migration `20261224020000_taste_recommendations_rank_first` (not on staging or live). `get_taste_recommendations` ran row security's publication check on every dish on sale; it now ranks first and checks from the best dish down.

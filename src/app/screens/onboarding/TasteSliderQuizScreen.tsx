@@ -175,7 +175,6 @@ export function TasteSliderQuizScreen({ navigation, route }: Props) {
       }
     >
       <MascotLine
-        small
         pose={poseForScreen(tasteFlowScreenAt(index))}
         lineId={`taste-${key}`}
         reactionKey={tastePicks}

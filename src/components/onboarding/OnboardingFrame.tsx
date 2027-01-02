@@ -9,12 +9,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { FlowProgressBar } from "@/components/onboarding/FlowProgressBar";
-import { CircularGlassButton } from "@/components/ui/CircularGlassButton";
+import { OnboardingTopBar } from "@/components/onboarding/OnboardingTopBar";
 import type { OnboardingFlowScreen } from "@/features/onboarding/onboardingFlow";
 import { useHungryTheme } from "@/theme";
 
 type Props = {
-  screen: OnboardingFlowScreen;
+  /** The step for the progress bar; left out on a page that is not a step. */
+  screen?: OnboardingFlowScreen;
   onBack: () => void;
   children: ReactNode;
   /** Buttons and links at the bottom: Continue first, then any Skip links. */
@@ -28,7 +29,6 @@ export function OnboardingFrame({ screen, onBack, children, footer, scroll = tru
   const { palette, spacing } = useHungryTheme();
   const compact = useWindowDimensions().width < 360;
   const horizontalPadding = compact ? spacing[2] : spacing[3];
-  const headerMinHeight = compact ? spacing[12] + spacing[1] : spacing[16];
   return (
     <SafeAreaView
       style={{ flex: 1, backgroundColor: palette.bg }}
@@ -38,26 +38,9 @@ export function OnboardingFrame({ screen, onBack, children, footer, scroll = tru
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <View
-          style={{
-            alignItems: "center",
-            flexDirection: "row",
-            gap: spacing[2],
-            minHeight: headerMinHeight,
-            paddingHorizontal: horizontalPadding,
-            paddingVertical: compact ? spacing[1] : spacing[3],
-          }}
-        >
-          <CircularGlassButton
-            icon="back"
-            onPress={onBack}
-            accessibilityLabel="Back"
-            iconSize={20}
-          />
-          <View style={{ flex: 1 }}>
-            <FlowProgressBar screen={screen} />
-          </View>
-        </View>
+        <OnboardingTopBar onBack={onBack}>
+          {screen ? <FlowProgressBar screen={screen} /> : null}
+        </OnboardingTopBar>
 
         {scroll ? (
           <ScrollView

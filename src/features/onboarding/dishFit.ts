@@ -24,10 +24,11 @@ export function dishFitChips(
     .filter((row) => row.standard >= NOTICEABLE)
     .slice(0, max)
     .map((row) => {
+      // Nothing to compare (the person has no lean on this taste): just say what the dish is.
+      if (row.direction === "same") return row.label;
       const axis = lower(row.label);
       if (row.direction === "stronger") return `More ${axis} for you`;
-      if (row.direction === "milder") return `Gentler ${axis} for you`;
-      return `Just your ${axis}`;
+      return `Gentler ${axis} for you`;
     });
 }
 

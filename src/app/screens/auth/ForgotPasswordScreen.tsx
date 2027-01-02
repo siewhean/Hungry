@@ -119,37 +119,9 @@ export function ForgotPasswordScreen({ navigation, route }: Props) {
         title={sentTo ? AUTH_COPY.forgotPassword.sentShellTitle : AUTH_COPY.forgotPassword.title}
         subtitle={sentTo ? undefined : AUTH_COPY.forgotPassword.subtitle}
         compact
-        footer={
-          <Pressable
-            accessible
-            accessibilityRole="button"
-            accessibilityLabel={backLabel}
-            accessibilityHint={
-              fromSignedIn ? "Returns to the previous screen" : "Returns to the sign in screen"
-            }
-            accessibilityState={{ disabled: isVerifyingCode }}
-            disabled={isVerifyingCode}
-            onPress={() => {
-              if (navigation.canGoBack()) {
-                navigation.goBack();
-              } else {
-                navigation.navigate("Login");
-              }
-            }}
-            style={{
-              alignItems: "center",
-              flexDirection: "row",
-              gap: spacing[2],
-              justifyContent: "center",
-              minHeight: 44,
-            }}
-          >
-            <AppSymbol name="back" color={palette.text} size={14} />
-            <AppText tone="accent" style={{ fontWeight: "700" }}>
-              {backLabel}
-            </AppText>
-          </Pressable>
-        }
+        backLabel={backLabel}
+        backDisabled={isVerifyingCode}
+        onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate("Login"))}
       >
         {sentTo ? (
           <View style={{ gap: spacing[4] }}>
@@ -219,21 +191,6 @@ export function ForgotPasswordScreen({ navigation, route }: Props) {
           </View>
         ) : (
           <View style={{ gap: spacing[4] }}>
-            <View style={{ alignItems: "center" }}>
-              <View
-                style={{
-                  alignItems: "center",
-                  backgroundColor: palette.orangeLight,
-                  borderRadius: radii.pill,
-                  height: 80,
-                  justifyContent: "center",
-                  width: 80,
-                }}
-              >
-                <AppSymbol name="resetPassword" color={palette.orange} size={30} />
-              </View>
-            </View>
-
             <Controller
               control={control}
               name="email"

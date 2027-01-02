@@ -164,6 +164,7 @@
     "src/features/navigation/insideMainTabs.ts": 100,
     "src/features/navigation/navigateOnce.ts": 100,
     "src/features/navigation/swipeIntent.ts": 97.4,
+    "src/features/onboarding/accountRecap.ts": 96.4,
     "src/features/onboarding/dishFit.ts": 100,
     "src/features/onboarding/flowRoutes.ts": 98.9,
     "src/features/onboarding/flushOnboardingAnswers.ts": 93.2,

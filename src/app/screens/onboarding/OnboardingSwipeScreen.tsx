@@ -143,11 +143,10 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
       footer={<Button label="Skip for now" variant="ghost" onPress={next} />}
     >
       <MascotLine
-        small
         pose="thinking"
         lineId="swipe"
         reactionKey={heartCount}
-        text="Would you eat this? Swipe right for yes, left for no."
+        text="Would you eat this?"
       />
 
       {state.status === "loading" ? (
@@ -184,7 +183,7 @@ export function OnboardingSwipeScreen({ navigation }: Props) {
       {dish ? (
         <>
           <AppText variant="micro" tone="secondary" accessibilityLiveRegion="polite">
-            {`Dish ${index + 1} of ${deck.length}`}
+            {`Dish ${index + 1} of ${deck.length}. Swipe right for yes, left for no.`}
           </AppText>
           <Animated.View
             {...pan.panHandlers}

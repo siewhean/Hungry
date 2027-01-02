@@ -19,12 +19,12 @@ test("a spice-sensitive person is told a spicy dish will hit harder", () => {
   assert.equal(chips[0], "More spicy for you");
 });
 
-test("a spice-loving person is told it is gentler, and a neutral one gets 'just your'", () => {
+test("a spice-loving person is told it is gentler, and a neutral one just the taste", () => {
   assert.equal(
     dishFitChips(dish, { ...NEUTRAL_TASTE_VECTOR, spicy: 10 })[0],
     "Gentler spicy for you",
   );
-  assert.equal(dishFitChips(dish, NEUTRAL_TASTE_VECTOR)[0], "Just your spicy");
+  assert.equal(dishFitChips(dish, NEUTRAL_TASTE_VECTOR)[0], "Spicy");
 });
 
 test("a dish with no taste vector gets no chips and the list is capped", () => {

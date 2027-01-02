@@ -90,7 +90,6 @@ export function OnboardingDishGridScreen({ navigation }: Props) {
       }
     >
       <MascotLine
-        small
         pose="clipboard"
         lineId="dish-grid"
         reactionKey={heartCount}

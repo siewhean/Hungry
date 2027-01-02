@@ -31,7 +31,6 @@ test("the login, sign-up, reset and email-code fields use the default keyboard",
     "src/app/screens/auth/LoginScreen.tsx",
     "src/app/screens/auth/SignUpScreen.tsx",
     "src/app/screens/auth/ForgotPasswordScreen.tsx",
-    "src/app/screens/auth/EmailCodeEntry.tsx",
     "src/app/screens/onboarding/OnboardingAuthScreen.tsx",
     "src/features/auth/EmailCodeField.tsx",
   ]) {

@@ -17,23 +17,13 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { useUIStore } from "@/store/useUIStore";
 import { useHungryTheme } from "@/theme";
 import type { OnboardingStackParamList } from "./OnboardingStack";
-import { SORTED_SINGAPORE_AREAS, type SingaporeArea } from "./singaporeAreas";
+import {
+  POPULAR_SINGAPORE_AREAS,
+  SORTED_SINGAPORE_AREAS,
+  type SingaporeArea,
+} from "./singaporeAreas";
 
 type Props = NativeStackScreenProps<OnboardingStackParamList, "OnboardingAreas">;
-
-/** The areas offered before the person types anything. */
-const POPULAR_AREA_IDS = [
-  "jurong-west",
-  "boon-lay",
-  "tampines",
-  "jurong-east",
-  "orchard",
-  "central-area",
-  "woodlands",
-  "punggol",
-  "bishan",
-  "ang-mo-kio",
-];
 
 /** Screen 4: up to three areas the person eats around most. Optional; Continue is always on. */
 export function OnboardingAreasScreen({ navigation, route }: Props) {
@@ -50,11 +40,8 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
   const areas = SORTED_SINGAPORE_AREAS;
   const byId = useMemo(() => new Map(areas.map((area) => [area.id, area])), [areas]);
 
-  const popular = POPULAR_AREA_IDS.map((id) => byId.get(id)).filter((area): area is SingaporeArea =>
-    Boolean(area),
-  );
   const searching = query.trim().length > 0;
-  const shown = searching ? matchAreas(query, areas) : popular;
+  const shown = searching ? matchAreas(query, areas) : POPULAR_SINGAPORE_AREAS;
   // An area picked earlier stays on screen even when it is not in the list being shown.
   const picked = selected
     .map((id) => byId.get(id))
@@ -105,7 +92,8 @@ export function OnboardingAreasScreen({ navigation, route }: Props) {
     >
       <MascotLine pose="clipboard" lineId="areas" text="Which areas do you eat around most?" />
       <AppText variant="bodySmall" tone="secondary">
-        Pick up to {MAX_USUAL_AREAS}. This helps when location is off, or you are at work.
+        {isSettings ? "" : "Optional. "}Pick up to {MAX_USUAL_AREAS}, for when location is off or
+        you are at work.
       </AppText>
       <Input
         label="Search an area"

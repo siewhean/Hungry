@@ -72,8 +72,6 @@ function fakeFlags(flags: Record<string, string>) {
 }
 
 beforeEach(async () => {
-  // These tests drive the password forms; the emailed-code default has its own tests.
-  setExperimentOverride("auth_email_code_first_v1", "control");
   await enterGuestOnboarding();
   clearTrackedAnalyticsEvents();
   clearPendingDishSave();
@@ -585,9 +583,9 @@ test("ONB-10: when the phone will not ask again, Open settings is the main actio
     const view = await renderScreen(LocationPermissionScreen as never, {
       name: "LocationPermission",
     });
-    await view.press(view.findByText("Allow location"));
+    await view.press(view.findByText("Continue"));
     assert.ok(view.findByText("Open settings"));
-    assert.equal(view.findByText("Allow location"), null);
+    assert.equal(view.findByText("Continue"), null);
     assert.ok(view.findByText("Pick my area"));
   } finally {
     Location.getForegroundPermissionsAsync = originalRead;

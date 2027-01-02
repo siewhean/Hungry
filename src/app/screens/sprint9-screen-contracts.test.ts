@@ -84,9 +84,8 @@ test("Sprint 9 screen contract: Login screen uses service auth + error boundary"
   );
   assert.match(
     forgotPasswordSource,
-    /const backLabel = fromSignedIn \? "Back" : AUTH_COPY\.forgotPassword\.backToLogin;[\s\S]*accessibilityLabel=\{backLabel\}/,
+    /const backLabel = fromSignedIn \? "Back" : AUTH_COPY\.forgotPassword\.backToLogin;[\s\S]*backLabel=\{backLabel\}/,
   );
-  assert.match(forgotPasswordSource, /"Returns to the sign in screen"/);
   assert.match(resetPasswordSource, /"Back to sign in"/);
   assert.match(
     resetPasswordSource,
@@ -129,8 +128,8 @@ test("Sprint 9 screen contract: onboarding icon controls and location rows are l
   const tiles = read("src/app/screens/onboarding/TasteOptionTiles.tsx");
   const dietaryStep = read("src/app/screens/onboarding/DietaryStep.tsx");
 
-  assert.match(locationPermission, /accessibilityLabel="Back to welcome"/);
-  assert.match(locationPermission, /accessibilityHint="Returns to the welcome screen"/);
+  assert.match(locationPermission, /backLabel="Back to welcome"/);
+  assert.match(locationPermission, /backHint="Returns to the welcome screen"/);
   assert.match(manualLocation, /accessibilityLabel="Go back"/);
   // From Settings (already onboarded) Continue saves and returns; first run moves on to the quiz.
   assert.match(
@@ -203,10 +202,7 @@ test("Sprint 9 screen contract: onboarding icon controls and location rows are l
     tasteQuiz,
     /const accessibilityFooterReserve = Math\.ceil\(Math\.max\(fontScale - 1, 0\) \* 96\)/,
   );
-  assert.match(
-    tasteQuiz,
-    /const actionFooterBottomPadding = ONBOARDING_ACTIONS_BOTTOM_PADDING \+ spacing\[2\]/,
-  );
+  assert.match(tasteQuiz, /const actionFooterBottomPadding = ONBOARDING_ACTIONS_BOTTOM_PADDING;/);
   assert.match(tasteQuiz, /paddingBottom: spacing\[6\] \+ accessibilityFooterReserve/);
   assert.match(tasteQuiz, /flexShrink: 0/);
   assert.match(tasteQuiz, /paddingBottom: actionFooterBottomPadding/);

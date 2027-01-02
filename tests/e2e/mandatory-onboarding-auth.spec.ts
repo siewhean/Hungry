@@ -14,11 +14,7 @@ test("fresh users cannot enter the app without completing mandatory account auth
 }) => {
   await openLoginAfterLocalOnboarding(page);
 
-  // Sign-in leads with an emailed code; the password form is one tap away.
   await expect(page.getByLabel("Email address", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Password", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Email me a code", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Use a password instead" }).click();
   await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Create account" })).toBeVisible();
@@ -38,7 +34,6 @@ test("protected web deep links return an onboarded signed-out user to login", as
 test("successful mock authentication is required before the app shell mounts", async ({ page }) => {
   await openLoginAfterLocalOnboarding(page);
 
-  await page.getByRole("button", { name: "Use a password instead" }).click();
   await page.getByLabel("Email address", { exact: true }).fill("qa@hungry.test");
   await page.getByLabel("Password", { exact: true }).fill("Password123!");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

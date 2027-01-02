@@ -31,11 +31,7 @@ import { useSessionStore } from "@/store/useSessionStore";
 import { cleanup, createFakeNavigation, renderScreen, type RenderResult } from "@/test/render";
 import { enterScenario } from "@/test/render/sessions";
 
-// These tests drive the password forms; the emailed-code default has its own tests.
-beforeEach(() => {
-  setExperimentOverride("auth_email_code_first_v1", "control");
-  return enterScenario("guest");
-});
+beforeEach(() => enterScenario("guest"));
 afterEach(async () => {
   await cleanup();
   setExperimentFlagSource(undefined);
@@ -202,8 +198,8 @@ test("AUTH-4: Forgot password from Settings keeps the user signed in and fills t
     params: { email: "mei@example.sg", fromSignedIn: true },
   });
   assert.equal(inputs(view)[0].value, "mei@example.sg");
-  assert.ok(view.findByText("Back"));
-  assert.equal(view.findByText("Back to sign in"), null);
+  assert.ok(view.findByLabel("Back"));
+  assert.equal(view.findByLabel("Back to sign in"), null);
   // The hold keeps RootNavigator from sending the user Home while this screen is open.
   assert.equal(useSessionStore.getState().passwordRecoveryInProgress, true);
   await view.unmount();

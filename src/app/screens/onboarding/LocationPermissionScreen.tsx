@@ -4,14 +4,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useEffect, useState } from "react";
 
 import { Mascot } from "@/components/onboarding/Mascot";
-import {
-  AppSymbol,
-  type AppSymbolName,
-  AppText,
-  Button,
-  Card,
-  CircularGlassButton,
-} from "@/components/ui";
+import { OnboardingTopBar } from "@/components/onboarding/OnboardingTopBar";
+import { AppSymbol, type AppSymbolName, AppText, Button, Card } from "@/components/ui";
 import { nextOnboardingRoute } from "@/features/onboarding/flowRoutes";
 import { useExperimentVariant } from "@/lib/experiments/experiments";
 import { reportError } from "@/lib/monitoring/reportError";
@@ -113,7 +107,7 @@ export function LocationPermissionScreen({ navigation }: Props) {
     void Linking.openSettings().catch((error: unknown) =>
       reportError(error, { screen: "LocationPermission", action: "open_settings" }),
     );
-  // Blocked by the phone, "Allow location" can do nothing; Settings is the way forward.
+  // Blocked by the phone, Continue can do nothing; Settings is the way forward.
   const showSettingsPrimary = permissionBlocked && !manualLocation;
 
   const allowDeviceLocation = async () => {
@@ -165,33 +159,19 @@ export function LocationPermissionScreen({ navigation }: Props) {
       edges={["top", "left", "right", "bottom"]}
     >
       <View style={{ flex: 1 }}>
-        <View
-          style={{
-            alignItems: "center",
-            backgroundColor: palette.bg,
-            flexDirection: "row",
-            gap: spacing[2],
-            minHeight: 56,
-            paddingHorizontal: spacing[3],
-            paddingVertical: spacing[2],
+        <OnboardingTopBar
+          backLabel="Back to welcome"
+          backHint="Returns to the welcome screen"
+          onBack={() => {
+            if (navigation.canGoBack()) {
+              navigation.goBack();
+            } else {
+              navigation.navigate("OnboardingWelcome");
+            }
           }}
         >
-          <CircularGlassButton
-            icon="back"
-            accessibilityLabel="Back to welcome"
-            accessibilityHint="Returns to the welcome screen"
-            onPress={() => {
-              if (navigation.canGoBack()) {
-                navigation.goBack();
-              } else {
-                navigation.navigate("OnboardingWelcome");
-              }
-            }}
-          />
-          <View style={{ flex: 1 }}>
-            <OnboardingProgress step="location" />
-          </View>
-        </View>
+          <OnboardingProgress step="location" />
+        </OnboardingTopBar>
 
         {/* The content scrolls (large text sizes); the buttons stay pinned below it. */}
         <ScrollView
@@ -210,7 +190,7 @@ export function LocationPermissionScreen({ navigation }: Props) {
             </View>
             <OnboardingHeader
               title="Discover the best bites around you."
-              subtitle="We use your location to show stalls near you. You can change it anytime."
+              subtitle="We use your location to show stalls near you. If you say no, you can pick an area instead."
             />
           </View>
 
@@ -254,17 +234,17 @@ export function LocationPermissionScreen({ navigation }: Props) {
               label="Open settings"
               accessibilityHint="Opens Settings to turn on location for Hungry"
               onPress={openSettings}
-              variant="secondary"
             />
           ) : (
             <Button
-              label={manualLocation ? "Continue" : "Allow location"}
+              // Apple: one button before the system prompt, and not named "Allow" like the prompt's
+              // own. Saying no there opens the area picker, so nobody is stuck.
+              label="Continue"
               accessibilityHint={
                 manualLocation ? undefined : "Shows your phone's location permission prompt"
               }
               onPress={onContinue}
               loading={isContinuing}
-              variant={manualLocation ? "primary" : "secondary"}
             />
           )}
           {/* An area is picked, so Continue leads; Settings stays one tap away. */}
@@ -283,15 +263,13 @@ export function LocationPermissionScreen({ navigation }: Props) {
               onPress={() => navigation.navigate("ManualLocationPicker", { mode: "onboarding" })}
               accessibilityLabel={`Edit selected location, currently ${manualLocation}`}
             />
-          ) : (
+          ) : showSettingsPrimary ? (
             <Button
-              label={showSettingsPrimary ? "Pick my area" : "Pick my area instead"}
+              label="Pick my area"
               variant="secondary"
-              // The location found for "Allow location" would replace an area picked meanwhile.
-              disabled={isContinuing}
               onPress={() => navigation.navigate("ManualLocationPicker", { mode: "onboarding" })}
             />
-          )}
+          ) : null}
         </View>
       </View>
     </SafeAreaView>

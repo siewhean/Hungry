@@ -20,7 +20,6 @@ import {
   getAuthFailureMessage,
   isUnexpectedAuthError,
 } from "@/features/auth/authErrors";
-import { useEmailCodeFirst } from "@/features/auth/useEmailCodeFirst";
 import { useSignedInProfileSync } from "@/features/auth/useSignedInProfileSync";
 import { isValidProfileHandle, suggestProfileHandle } from "@/lib/services/profileHandle";
 import { rememberSignupHandle } from "@/features/profile/pendingProfileIdentity";
@@ -42,9 +41,7 @@ import { useHungryTheme } from "@/theme";
 import type { AuthStackParamList } from "./AuthStack";
 import { AuthProviderButtons } from "./AuthProviderButtons";
 import { AuthScreenShell } from "./AuthScreenShell";
-import { AuthTextLink } from "./AuthTextLink";
 import { DisplayNameField } from "./DisplayNameField";
-import { EmailCodeEntry } from "./EmailCodeEntry";
 import { SignupHandleField } from "./SignupHandleField";
 import { EmailSuggestionHint, useEmailSuggestion } from "./EmailSuggestion";
 import { PasswordRequirements } from "./PasswordRequirements";
@@ -56,13 +53,9 @@ import { AUTH_COPY, getProviderErrorMessage, type AuthProvider } from "./authCop
 type Props = NativeStackScreenProps<AuthStackParamList, "SignUp">;
 type FormValues = { displayName: string; email: string; password: string };
 
-export function SignUpScreen({ navigation }: Props) {
+export function SignUpScreen({ navigation, route }: Props) {
   const { componentRadii, palette, spacing } = useHungryTheme();
-  const emailCodeFirst = useEmailCodeFirst();
   const isShortScreen = useWindowDimensions().height < 640;
-  // "Use a password instead": the older form, for people who prefer one.
-  const [passwordChosen, setPasswordChosen] = useState(false);
-  const showPasswordForm = !emailCodeFirst || passwordChosen;
   const profileSync = useSignedInProfileSync("sign_up");
   const isAuthenticated = useSessionStore((state) => state.isAuthenticated);
   // A visible field reads every typed character aloud, so screen-reader users stay masked and
@@ -82,10 +75,10 @@ export function SignUpScreen({ navigation }: Props) {
       active = false;
     };
   }, []);
-  // A/B test: everyone else who sees the password form while signed out is exposed; the
+  // A/B test: everyone else who sees this form while signed out is exposed; the
   // password field is on screen from the first frame.
   const passwordVariant = useExperimentVariant("auth_signup_password_visible_v1", {
-    enabled: !isAuthenticated && screenReaderOn === false && showPasswordForm,
+    enabled: !isAuthenticated && screenReaderOn === false,
   });
   // null until the person taps Show/Hide; until then the variant decides.
   const [passwordShownChoice, setPasswordShownChoice] = useState<boolean | null>(null);
@@ -103,7 +96,6 @@ export function SignUpScreen({ navigation }: Props) {
   const [handleDraft, setHandleDraft] = useState<string | null>(null);
   const {
     control,
-    getValues,
     handleSubmit,
     setValue,
     watch,
@@ -118,9 +110,9 @@ export function SignUpScreen({ navigation }: Props) {
     trackAuthScreenViewed("sign_up");
   }, []);
 
-  // A new account from the code form or a provider: the auth listener decides from the account
+  // A new account from Apple or Google: the auth listener decides from the account
   // whether onboarding runs, and onboarding already finished on this device stays done.
-  const finishSignUp = (authProvider: AuthProvider | "email") =>
+  const finishSignUp = (authProvider: AuthProvider) =>
     completeAuth({
       authProvider,
       completedOnboarding: hasCompletedOnboarding,
@@ -230,12 +222,19 @@ export function SignUpScreen({ navigation }: Props) {
       <AuthScreenShell
         title={AUTH_COPY.signUp.title}
         // The subtitle is the first thing to go on a short screen, so Continue stays in reach.
-        subtitle={isShortScreen ? undefined : AUTH_COPY.signUp.subtitle}
+        // From the guest sheet it says what the account is for ("Sign in to save Laksa").
+        subtitle={route.params?.reason ?? (isShortScreen ? undefined : AUTH_COPY.signUp.subtitle)}
         compact
         onBack={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate("Login"))}
         footer={
           <View style={{ alignItems: "center", gap: spacing[4] }}>
-            <AuthTermsNotice />
+            {/* Below the button, so the form and Create account stay together on one screen. */}
+            <View style={{ gap: spacing[1] }}>
+              <AppText variant="bodySmall" tone="secondary" style={{ textAlign: "center" }}>
+                {AUTH_COPY.signUp.publicProfileNotice}
+              </AppText>
+              <AuthTermsNotice />
+            </View>
 
             <View
               testID="sign-up-footer"
@@ -282,208 +281,152 @@ export function SignUpScreen({ navigation }: Props) {
             />
           ) : null}
 
-          {!showPasswordForm ? (
-            <>
-              {formError ? (
-                <View
-                  accessible
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
-                  style={{
-                    backgroundColor: palette.errorSoft,
-                    borderRadius: componentRadii.card,
-                    padding: spacing[3],
-                  }}
-                >
-                  <AppText variant="bodySmall" style={{ color: palette.error }}>
-                    {formError}
-                  </AppText>
-                </View>
-              ) : null}
-              <EmailCodeEntry
-                compact={isShortScreen}
-                screen="sign_up"
-                askName
-                initialEmail={getValues("email")}
-                initialName={getValues("displayName")}
-                onSignedIn={() => finishSignUp("email")}
-                onUsePassword={({ email, displayName }) => {
-                  setValue("email", email);
-                  setValue("displayName", displayName);
-                  setFormError(null);
-                  setPasswordChosen(true);
-                }}
-              />
-            </>
-          ) : (
-            <>
-              <View style={{ gap: spacing[2] }}>
-                <Controller
-                  control={control}
-                  name="displayName"
-                  rules={{ validate: (value) => validateDisplayName(value) }}
-                  render={({ field: { onChange, value } }) => (
-                    <DisplayNameField
-                      value={value}
-                      onChangeText={onChange}
-                      errorText={errors.displayName?.message}
-                      onSubmitEditing={() => emailRef.current?.focus()}
-                    />
-                  )}
+          <View style={{ gap: spacing[2] }}>
+            <Controller
+              control={control}
+              name="displayName"
+              rules={{ validate: (value) => validateDisplayName(value) }}
+              render={({ field: { onChange, value } }) => (
+                <DisplayNameField
+                  value={value}
+                  onChangeText={onChange}
+                  errorText={errors.displayName?.message}
+                  onSubmitEditing={() => emailRef.current?.focus()}
                 />
-                {usesHostedHandles ? (
-                  <SignupHandleField value={profileHandle} onChangeText={setHandleDraft} />
-                ) : null}
-                <Controller
-                  control={control}
-                  name="email"
-                  rules={{ validate: validateEmail }}
-                  render={({ field: { onChange, onBlur, value } }) => (
-                    <Input
-                      ref={emailRef}
-                      label={AUTH_COPY.signUp.emailLabel}
-                      value={value}
-                      onChangeText={(next) => {
-                        emailSuggestion.clear();
-                        onChange(next);
-                      }}
-                      onBlur={() => {
-                        onBlur();
-                        emailSuggestion.check(value);
-                      }}
-                      autoCapitalize="none"
-                      autoCorrect={false}
-                      keyboardType="default"
-                      textContentType="emailAddress"
-                      autoComplete="email"
-                      returnKeyType="next"
-                      submitBehavior="submit"
-                      onSubmitEditing={() => passwordRef.current?.focus()}
-                      leftIcon={
-                        <AppSymbol
-                          name="email"
-                          color={palette.textMuted}
-                          size={18}
-                          weight="regular"
-                        />
-                      }
-                      error={!!errors.email}
-                      errorText={errors.email?.message}
-                    />
-                  )}
-                />
-                <EmailSuggestionHint
-                  suggestion={emailSuggestion.suggestion}
-                  onAccept={(address) => {
-                    setValue("email", address, { shouldValidate: true });
+              )}
+            />
+            {usesHostedHandles ? (
+              <SignupHandleField value={profileHandle} onChangeText={setHandleDraft} />
+            ) : null}
+            <Controller
+              control={control}
+              name="email"
+              rules={{ validate: validateEmail }}
+              render={({ field: { onChange, onBlur, value } }) => (
+                <Input
+                  ref={emailRef}
+                  label={AUTH_COPY.signUp.emailLabel}
+                  value={value}
+                  onChangeText={(next) => {
                     emailSuggestion.clear();
+                    onChange(next);
                   }}
+                  onBlur={() => {
+                    onBlur();
+                    emailSuggestion.check(value);
+                  }}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  keyboardType="default"
+                  textContentType="emailAddress"
+                  autoComplete="email"
+                  returnKeyType="next"
+                  submitBehavior="submit"
+                  onSubmitEditing={() => passwordRef.current?.focus()}
+                  leftIcon={
+                    <AppSymbol name="email" color={palette.textMuted} size={18} weight="regular" />
+                  }
+                  error={!!errors.email}
+                  errorText={errors.email?.message}
                 />
-                <Controller
-                  control={control}
-                  name="password"
-                  rules={{ validate: (value) => validatePassword(value) }}
-                  render={({ field: { onChange, value } }) => (
-                    <View style={{ gap: spacing[1] }}>
-                      <Input
-                        ref={passwordRef}
-                        label={AUTH_COPY.signUp.passwordLabel}
-                        value={value}
-                        onChangeText={onChange}
-                        secureTextEntry={!showPassword}
-                        textContentType="newPassword"
-                        autoComplete="new-password"
-                        passwordRules={PASSWORD_RULES}
-                        returnKeyType="go"
-                        onSubmitEditing={() => void handleSignUp()}
-                        accessibilityHint={AUTH_COPY.signUp.passwordRules}
-                        leftIcon={
+              )}
+            />
+            <EmailSuggestionHint
+              suggestion={emailSuggestion.suggestion}
+              onAccept={(address) => {
+                setValue("email", address, { shouldValidate: true });
+                emailSuggestion.clear();
+              }}
+            />
+            <Controller
+              control={control}
+              name="password"
+              rules={{ validate: (value) => validatePassword(value) }}
+              render={({ field: { onChange, value } }) => (
+                <View style={{ gap: spacing[1] }}>
+                  <Input
+                    ref={passwordRef}
+                    label={AUTH_COPY.signUp.passwordLabel}
+                    value={value}
+                    onChangeText={onChange}
+                    secureTextEntry={!showPassword}
+                    textContentType="newPassword"
+                    autoComplete="new-password"
+                    passwordRules={PASSWORD_RULES}
+                    returnKeyType="go"
+                    onSubmitEditing={() => void handleSignUp()}
+                    accessibilityHint={AUTH_COPY.signUp.passwordRules}
+                    leftIcon={
+                      <AppSymbol
+                        name="password"
+                        color={palette.textMuted}
+                        size={18}
+                        weight="regular"
+                      />
+                    }
+                    rightIcon={
+                      <Pressable
+                        accessible
+                        accessibilityRole="button"
+                        accessibilityLabel={showPassword ? "Hide password" : "Show password"}
+                        accessibilityHint={
+                          showPassword
+                            ? "Hides the password characters"
+                            : "Shows the password characters"
+                        }
+                        onPress={() => setPasswordShownChoice(!showPassword)}
+                        hitSlop={8}
+                        style={AUTH_EYE_BUTTON_STYLE}
+                      >
+                        {showPassword ? (
                           <AppSymbol
-                            name="password"
+                            name="hidePassword"
                             color={palette.textMuted}
                             size={18}
                             weight="regular"
                           />
-                        }
-                        rightIcon={
-                          <Pressable
-                            accessible
-                            accessibilityRole="button"
-                            accessibilityLabel={showPassword ? "Hide password" : "Show password"}
-                            accessibilityHint={
-                              showPassword
-                                ? "Hides the password characters"
-                                : "Shows the password characters"
-                            }
-                            onPress={() => setPasswordShownChoice(!showPassword)}
-                            hitSlop={8}
-                            style={AUTH_EYE_BUTTON_STYLE}
-                          >
-                            {showPassword ? (
-                              <AppSymbol
-                                name="hidePassword"
-                                color={palette.textMuted}
-                                size={18}
-                                weight="regular"
-                              />
-                            ) : (
-                              <AppSymbol
-                                name="showPassword"
-                                color={palette.textMuted}
-                                size={18}
-                                weight="regular"
-                              />
-                            )}
-                          </Pressable>
-                        }
-                        error={!!errors.password}
-                        errorText={errors.password?.message}
-                      />
-                      <PasswordRequirements password={value} />
-                    </View>
-                  )}
-                />
-              </View>
-
-              {formError ? (
-                <View
-                  accessible
-                  accessibilityRole="alert"
-                  accessibilityLiveRegion="polite"
-                  style={{
-                    backgroundColor: palette.errorSoft,
-                    borderRadius: componentRadii.card,
-                    padding: spacing[3],
-                  }}
-                >
-                  <AppText variant="bodySmall" style={{ color: palette.error }}>
-                    {formError}
-                  </AppText>
-                </View>
-              ) : null}
-
-              <AppText variant="bodySmall" tone="secondary">
-                Your profile is public. People can see your reviews and the lists you make public.
-              </AppText>
-              <Button
-                label={AUTH_COPY.signUp.primaryButton}
-                onPress={handleSignUp}
-                loading={isSubmitting}
-                disabled={isBusy}
-              />
-              {emailCodeFirst ? (
-                <View style={{ alignItems: "center" }}>
-                  <AuthTextLink
-                    label={AUTH_COPY.emailCode.useCode}
-                    onPress={() => {
-                      setPasswordChosen(false);
-                      setFormError(null);
-                    }}
+                        ) : (
+                          <AppSymbol
+                            name="showPassword"
+                            color={palette.textMuted}
+                            size={18}
+                            weight="regular"
+                          />
+                        )}
+                      </Pressable>
+                    }
+                    error={!!errors.password}
+                    errorText={errors.password?.message}
                   />
+                  <PasswordRequirements password={value} />
                 </View>
-              ) : null}
-            </>
-          )}
+              )}
+            />
+          </View>
+
+          {formError ? (
+            <View
+              accessible
+              accessibilityRole="alert"
+              accessibilityLiveRegion="polite"
+              style={{
+                backgroundColor: palette.errorSoft,
+                borderRadius: componentRadii.card,
+                padding: spacing[3],
+              }}
+            >
+              <AppText variant="bodySmall" style={{ color: palette.error }}>
+                {formError}
+              </AppText>
+            </View>
+          ) : null}
+
+          <Button
+            label={AUTH_COPY.signUp.primaryButton}
+            onPress={handleSignUp}
+            loading={isSubmitting}
+            disabled={isBusy}
+          />
         </View>
       </AuthScreenShell>
     </FeedErrorBoundary>

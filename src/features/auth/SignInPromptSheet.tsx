@@ -92,11 +92,11 @@ export function SignInPromptSheet() {
     const title = prompt?.title;
     useUIStore.getState().closeSignInPrompt();
     if (!navigationRef.isReady()) return;
-    // Login says why the user is there ("Sign in to save Chicken Rice"), not "Welcome back".
+    // Both pages say why the user is there ("Sign in to save Chicken Rice").
     if (screen === "Login") {
       navigationRef.navigate("AuthStack", { screen: "Login", params: { title } });
     } else {
-      navigationRef.navigate("AuthStack", { screen: "SignUp" });
+      navigationRef.navigate("AuthStack", { screen: "SignUp", params: { reason: title } });
     }
   };
 

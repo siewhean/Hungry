@@ -67,8 +67,7 @@ export function OnboardingMealTimesScreen({ navigation, route }: Props) {
     >
       <MascotLine pose="clipboard" lineId="meal-times" text="When do you usually eat out?" />
       <AppText variant="bodySmall" tone="secondary">
-        Pick any. I can send lunch and dinner picks about 45 minutes before, if you turn them on
-        later.
+        {isSettings ? "" : "Optional. "}I can send a lunch or dinner pick about 45 minutes before.
       </AppText>
       <View style={{ columnGap: spacing[2], flexDirection: "row", flexWrap: "wrap" }}>
         {MEAL_KEYS.map((meal) => (
