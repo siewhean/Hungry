@@ -8,7 +8,11 @@
 --
 -- app_private.catalog_prune_old_releases() deletes at most one old release per call (its dish,
 -- stall and media cards go with it, on delete cascade), and nothing while a release is being built.
--- pg_cron calls it every hour at :20, so a busy publishing day is cleared within a few hours.
+-- pg_cron calls it every 10 minutes (job catalog-prune-old-releases, '*/10 * * * *'), so a busy
+-- publishing day is cleared within a few hours.
+-- Kept releases: the five October 2026 releases listed in the function are never pruned. They were
+-- loaded back onto the live Oracle database on 2027-01-02 as a backup, and the list is the only
+-- thing that keeps them; remove it only on the owner's go-ahead.
 -- Rollback: supabase/rollbacks/20261216231000_catalog_release_retention.down.sql.
 
 create or replace function app_private.catalog_prune_old_releases()
@@ -27,6 +31,7 @@ begin
   select r.id into v_victim
   from public.catalog_releases r
   where r.status in ('retired', 'failed')
+    and r.id not in ('f7f7b4e5-363f-4492-82ab-c5bbe8337c9f','25c3734e-123c-4697-8a30-2c5f208cbaf5','d85dfc93-f9dc-4b5a-8ab1-61ffe0870332','2b42c242-c3ac-4de8-b56a-ce2981a0e15e','5760945f-1911-4126-a4dc-59f65c127248')
     and r.id is distinct from (
       select k.id from public.catalog_releases k where k.status = 'retired' order by k.created_at desc limit 1
     )
@@ -50,7 +55,7 @@ begin
     end if;
     perform cron.schedule(
       'catalog-prune-old-releases',
-      '20 * * * *',
+      '*/10 * * * *',
       'select app_private.catalog_prune_old_releases()'
     );
   end if;
